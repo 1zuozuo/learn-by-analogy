@@ -1,0 +1,21 @@
+{
+  "branch": "minecolonies:technology",
+  "parentResearch": "minecolonies:technology/memoryaid",
+  "researchLevel": 3,
+  "sortOrder": 5,
+  "icon": "learnbyanalogy:analogy_manual",
+  "costs": [
+    {
+      "type": "minecolonies:item_simple",
+      "item": "minecraft:suspicious_stew",
+      "quantity": 1
+    }
+  ],
+  "effects": [
+    {
+      "id": "minecolonies:effects/learnbyanalogy",
+      "level": 1
+    }
+  ],
+  "subtitle": "com.minecolonies.research.technology.learnbyanalogy.subtitle"
+}

@@ -1,0 +1,22 @@
+{
+  "required": false,
+  "minVersion": "0.8",
+  "package": "com.disixie.learnbyanalogy.mixin",
+  "compatibilityLevel": "JAVA_17",
+  "refmap": "mixins.learnbyanalogy.refmap.json",
+  "mixins": [
+    "AbstractCraftingBuildingModuleCapacityInvoker",
+    "AbstractCraftingBuildingModuleMixin",
+    "AbstractCraftingProductionResolverMixin"
+  ],
+  "client": [
+    "WindowListRecipesMixin",
+    "PaneScissorInvoker",
+    "ItemIconDynamicPreviewClipMixin",
+    "AbstractBuildingWindowAccessor",
+    "AbstractModuleWindowAccessor"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

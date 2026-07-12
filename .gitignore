@@ -1,0 +1,31 @@
+# Gradle, IDE, and runtime outputs
+.gradle/
+build/
+run/
+run-data/
+logs/
+crash-reports/
+.idea/
+.vscode/
+*.log
+
+# Local integration artifacts and temporary Forge workspaces
+libs/
+*_tmp*/
+_tmp_forge_mdk/
+*.zip
+*.jar
+release/
+dist/
+
+# Internal handoffs and machine-local test output
+docs/pm_handoff/
+test-output/
+local-test-output/
+
+# Keep the Gradle Wrapper executable JAR in source control
+!gradle/wrapper/gradle-wrapper.jar
+
+# Keep public release documentation in source control
+!docs/release/
+!docs/release/**
