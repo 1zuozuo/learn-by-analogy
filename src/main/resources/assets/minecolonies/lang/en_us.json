@@ -1,0 +1,5 @@
+{
+  "com.minecolonies.research.technology.learnbyanalogy.name": "Learn by Analogy",
+  "com.minecolonies.research.technology.learnbyanalogy.subtitle": "Well, would you look at that—it actually worked!",
+  "com.minecolonies.research.effects.learnbyanalogy.description": "Allows crafting buildings to learn recipes with interchangeable ingredients and request compatible materials based on colony storage."
+}
