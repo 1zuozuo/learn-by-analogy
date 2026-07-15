@@ -65,22 +65,21 @@ public final class AnalogyTeachingEntryService {
             String moduleKey,
             String source
     ) {
+        ValidationResult validation = validateBuildingContext(player, dimensionId, colonyId, buildingPos, moduleRuntimeId, moduleKey);
+        if (!validation.valid()) {
+            return reject(player, source, validation.reason(), null, buildingPos, moduleRuntimeId, moduleKey);
+        }
+
         LearnByAnalogyMod.LOGGER.info(
                 "[LearnByAnalogy][GuiEntry] serverOpen start source={} player={} colonyId={} dimension={} buildingPos={} moduleRuntimeId={} moduleKey={}",
                 source,
-                player == null ? "<null>" : player.getGameProfile().getName(),
+                player.getGameProfile().getName(),
                 colonyId,
                 dimensionId,
                 buildingPos,
                 moduleRuntimeId,
                 moduleKey
         );
-
-        ValidationResult validation = validateBuildingContext(player, dimensionId, colonyId, buildingPos, moduleRuntimeId, moduleKey);
-        if (!validation.valid()) {
-            return reject(player, source, validation.reason(), null, buildingPos, moduleRuntimeId, moduleKey);
-        }
-
         openTeachingMenu(player, validation.level(), validation.colony(), validation.building(), validation.module());
         LearnByAnalogyMod.LOGGER.info(
                 "[LearnByAnalogy][GuiEntry] serverOpen success source={} container=AnalogyTeachingMenu colonyId={} dimension={} buildingPos={} moduleRuntimeId={} moduleKey={}",
@@ -132,6 +131,9 @@ public final class AnalogyTeachingEntryService {
         ServerLevel level = server.getLevel(ResourceKey.create(Registries.DIMENSION, dimensionId));
         if (level == null) {
             return ValidationResult.rejected("context_invalid");
+        }
+        if (!level.hasChunkAt(buildingPos)) {
+            return ValidationResult.rejected("context_unloaded");
         }
         IBuilding building = MineColoniesIntegration.resolveBuildingFromClick(level, buildingPos);
         if (building == null || !building.getPosition().equals(buildingPos)) {
@@ -213,15 +215,17 @@ public final class AnalogyTeachingEntryService {
             int moduleRuntimeId,
             String moduleKey
     ) {
-        LearnByAnalogyMod.LOGGER.info(
-                "[LearnByAnalogy][GuiEntryReject] source={} reason={} colonyId={} buildingPos={} moduleRuntimeId={} moduleKey={}",
-                source,
-                reason,
-                colony == null ? -1 : colony.getID(),
-                buildingPos,
-                moduleRuntimeId,
-                moduleKey
-        );
+        if (!"context_unloaded".equals(reason)) {
+            LearnByAnalogyMod.LOGGER.info(
+                    "[LearnByAnalogy][GuiEntryReject] source={} reason={} colonyId={} buildingPos={} moduleRuntimeId={} moduleKey={}",
+                    source,
+                    reason,
+                    colony == null ? -1 : colony.getID(),
+                    buildingPos,
+                    moduleRuntimeId,
+                    moduleKey
+            );
+        }
         if (player != null) {
             player.displayClientMessage(
                     Component.translatable("message.learnbyanalogy.entry_rejected", localizedReason(reason)).withStyle(ChatFormatting.RED),
@@ -234,6 +238,7 @@ public final class AnalogyTeachingEntryService {
     private static Component localizedReason(String reason) {
         return switch (reason) {
             case "context_invalid" -> Component.translatable("message.learnbyanalogy.reason.context_invalid");
+            case "context_unloaded" -> Component.translatable("message.learnbyanalogy.reason.context_invalid");
             case "missing_research" -> Component.translatable("message.learnbyanalogy.reason.missing_research");
             case "missing_permission" -> Component.translatable("message.learnbyanalogy.reason.missing_permission");
             case "module_invalid" -> Component.translatable("message.learnbyanalogy.reason.module_invalid");

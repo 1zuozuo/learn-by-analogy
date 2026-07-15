@@ -48,9 +48,11 @@ public record ButtonEligibilityRequestPacket(
                     sender, packet.dimensionId(), packet.colonyId(), packet.buildingPos(), packet.moduleRuntimeId(), packet.moduleKey());
             boolean eligible = validation.valid();
             String reason = eligible ? "eligible" : validation.reason();
-            LearnByAnalogyMod.LOGGER.info(
-                    "[LearnByAnalogy][ReleaseBoundary] button_eligibility eligible={} reason={} colonyId={} buildingPos={} moduleRuntimeId={}",
-                    eligible, reason, packet.colonyId(), packet.buildingPos(), packet.moduleRuntimeId());
+            if (!"context_unloaded".equals(reason)) {
+                LearnByAnalogyMod.LOGGER.info(
+                        "[LearnByAnalogy][ReleaseBoundary] button_eligibility eligible={} reason={} colonyId={} buildingPos={} moduleRuntimeId={}",
+                        eligible, reason, packet.colonyId(), packet.buildingPos(), packet.moduleRuntimeId());
+            }
             ModNetwork.CHANNEL.send(PacketDistributor.PLAYER.with(() -> sender), new ButtonEligibilityResponsePacket(
                     packet.dimensionId(), packet.colonyId(), packet.buildingPos(), packet.moduleRuntimeId(), packet.moduleKey(), eligible, reason));
         });

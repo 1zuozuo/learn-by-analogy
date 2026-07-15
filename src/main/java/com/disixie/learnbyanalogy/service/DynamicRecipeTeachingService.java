@@ -61,6 +61,12 @@ public final class DynamicRecipeTeachingService {
     }
 
     public static void teach(ServerPlayer player, AnalogyTeachingMenu menu, ResourceLocation recipeId) {
+        AnalogyTeachingEntryService.ValidationResult context =
+                AnalogyTeachingEntryService.validateOpenMenuContext(player, menu.containerId);
+        if (!context.valid()) {
+            fail(player, recipeId, context.reason(), "release-boundary menu context validation failed");
+            return;
+        }
         teachPathLog("source=server_teach recipeId={} containerId={} moduleKey={} moduleRuntimeId={}",
                 recipeId,
                 menu.containerId,
@@ -75,13 +81,6 @@ public final class DynamicRecipeTeachingService {
                 menu.getModuleRuntimeId(),
                 menu.getModuleKey(),
                 recipeId);
-
-        AnalogyTeachingEntryService.ValidationResult context =
-                AnalogyTeachingEntryService.validateOpenMenuContext(player, menu.containerId);
-        if (!context.valid()) {
-            fail(player, recipeId, context.reason(), "release-boundary menu context validation failed");
-            return;
-        }
         ServerLevel level = context.level();
         IBuilding building = context.building();
         IColony colony = context.colony();
@@ -589,7 +588,9 @@ public final class DynamicRecipeTeachingService {
     }
 
     private static void fail(ServerPlayer player, ResourceLocation recipeId, String reason, String detail) {
-        log("final recipeId={} reason={} detail={} building.markDirty called=false", recipeId, reason, detail);
+        if (!"context_unloaded".equals(reason)) {
+            log("final recipeId={} reason={} detail={} building.markDirty called=false", recipeId, reason, detail);
+        }
         player.displayClientMessage(Component.translatable("message.learnbyanalogy.teach_failed", recipeId, localizedReason(reason))
                 .withStyle(ChatFormatting.RED), false);
     }
@@ -597,6 +598,7 @@ public final class DynamicRecipeTeachingService {
     private static Component localizedReason(String reason) {
         return switch (reason) {
             case "context_invalid" -> Component.translatable("message.learnbyanalogy.reason.context_invalid");
+            case "context_unloaded" -> Component.translatable("message.learnbyanalogy.reason.context_invalid");
             case "missing_research" -> Component.translatable("message.learnbyanalogy.reason.missing_research");
             case "missing_permission" -> Component.translatable("message.learnbyanalogy.reason.missing_permission");
             case "module_invalid" -> Component.translatable("message.learnbyanalogy.reason.module_invalid");

@@ -5,9 +5,7 @@ import com.disixie.learnbyanalogy.menu.AnalogyTeachingMenu;
 import com.disixie.learnbyanalogy.registry.ModNetwork;
 import com.disixie.learnbyanalogy.saved.DynamicRecipeRecord;
 import com.disixie.learnbyanalogy.saved.DynamicRecipeSavedData;
-import com.disixie.learnbyanalogy.service.MineColoniesIntegration;
-import com.minecolonies.api.colony.IColony;
-import com.minecolonies.api.colony.buildings.IBuilding;
+import com.disixie.learnbyanalogy.service.AnalogyTeachingEntryService;
 import com.minecolonies.api.colony.buildings.modules.ICraftingBuildingModule;
 import java.util.Comparator;
 import java.util.List;
@@ -47,34 +45,14 @@ public record LearnedRecipeListRequestPacket(int containerId) {
                 return;
             }
 
-            ServerLevel level = sender.server.getLevel(net.minecraft.resources.ResourceKey.create(
-                    net.minecraft.core.registries.Registries.DIMENSION, menu.getDimensionId()));
-            if (level == null) {
-                reject(sender, "missing_dimension");
+            AnalogyTeachingEntryService.ValidationResult validation =
+                    AnalogyTeachingEntryService.validateOpenMenuContext(sender, packet.containerId());
+            if (!validation.valid()) {
+                reject(sender, validation.reason());
                 return;
             }
-
-            IBuilding building = MineColoniesIntegration.resolveBuildingFromClick(level, menu.getBuildingPos());
-            IColony colony = MineColoniesIntegration.getColonyFromBuilding(building);
-            if (building == null || colony == null || colony.getID() != menu.getColonyId()
-                    || !building.getPosition().equals(menu.getBuildingPos())) {
-                reject(sender, "building_or_colony_mismatch");
-                return;
-            }
-            if (!MineColoniesIntegration.canUseDynamicRecipes(colony)) {
-                reject(sender, "missing_research");
-                return;
-            }
-            if (!MineColoniesIntegration.hasManageHutsPermission(colony, sender)) {
-                reject(sender, "missing_manage_huts_permission");
-                return;
-            }
-            ICraftingBuildingModule module = MineColoniesIntegration.findCraftingModule(
-                    building, menu.getModuleRuntimeId(), menu.getModuleKey());
-            if (module == null) {
-                reject(sender, "module_mismatch");
-                return;
-            }
+            ServerLevel level = validation.level();
+            ICraftingBuildingModule module = validation.module();
 
             List<DynamicRecipeRecord> scopedRecords = DynamicRecipeSavedData.get(level).listForModule(
                     menu.getDimensionId(),
@@ -116,6 +94,10 @@ public record LearnedRecipeListRequestPacket(int containerId) {
     }
 
     private static void reject(ServerPlayer sender, String reason) {
+        if ("context_unloaded".equals(reason)) {
+            LearnByAnalogyMod.LOGGER.debug("{} result=ignored reason=context_unloaded", LOG_PREFIX);
+            return;
+        }
         LearnByAnalogyMod.LOGGER.warn("{} result=ignored player={} reason={}",
                 LOG_PREFIX, sender.getGameProfile().getName(), reason);
     }

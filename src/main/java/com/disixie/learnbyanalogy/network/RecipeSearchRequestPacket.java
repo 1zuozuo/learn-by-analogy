@@ -59,9 +59,11 @@ public record RecipeSearchRequestPacket(int containerId, int page, int pageSize,
             AnalogyTeachingEntryService.ValidationResult validation =
                     AnalogyTeachingEntryService.validateOpenMenuContext(sender, packet.containerId());
             if (!validation.valid()) {
-                LearnByAnalogyMod.LOGGER.info(
-                        "[LearnByAnalogy][ReleaseBoundary] search_context_rejected reason={} page={} pageSize={}",
-                        validation.reason(), packet.page(), packet.pageSize());
+                if (!"context_unloaded".equals(validation.reason())) {
+                    LearnByAnalogyMod.LOGGER.info(
+                            "[LearnByAnalogy][ReleaseBoundary] search_context_rejected reason={} page={} pageSize={}",
+                            validation.reason(), packet.page(), packet.pageSize());
+                }
                 sender.displayClientMessage(net.minecraft.network.chat.Component.translatable(
                         "message.learnbyanalogy.search_unavailable", localizedReason(validation.reason())), true);
                 return;
@@ -76,6 +78,7 @@ public record RecipeSearchRequestPacket(int containerId, int page, int pageSize,
     private static net.minecraft.network.chat.Component localizedReason(String reason) {
         return switch (reason) {
             case "context_invalid" -> net.minecraft.network.chat.Component.translatable("message.learnbyanalogy.reason.context_invalid");
+            case "context_unloaded" -> net.minecraft.network.chat.Component.translatable("message.learnbyanalogy.reason.context_invalid");
             case "missing_research" -> net.minecraft.network.chat.Component.translatable("message.learnbyanalogy.reason.missing_research");
             case "missing_permission" -> net.minecraft.network.chat.Component.translatable("message.learnbyanalogy.reason.missing_permission");
             case "module_invalid" -> net.minecraft.network.chat.Component.translatable("message.learnbyanalogy.reason.module_invalid");
