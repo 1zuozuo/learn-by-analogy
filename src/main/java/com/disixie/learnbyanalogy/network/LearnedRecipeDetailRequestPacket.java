@@ -95,8 +95,13 @@ public record LearnedRecipeDetailRequestPacket(int containerId, String selectorT
                     .filter(token -> token != null)
                     .map(String::valueOf)
                     .collect(Collectors.toUnmodifiableSet());
-            List<DynamicRecipeRecord> matches = DynamicRecipeSavedData.get(level).listAll().stream()
-                    .filter(record -> belongsTo(record, menu))
+            List<DynamicRecipeRecord> matches = DynamicRecipeSavedData.get(level).listForModule(
+                            menu.getDimensionId(),
+                            menu.getColonyId(),
+                            menu.getBuildingPos(),
+                            menu.getModuleRuntimeId(),
+                            menu.getModuleKey()
+                    ).stream()
                     .filter(record -> record.minecoloniesRecipeToken().equals(packet.selectorToken))
                     .filter(record -> activeTokens.contains(record.minecoloniesRecipeToken()))
                     .toList();
@@ -244,14 +249,6 @@ public record LearnedRecipeDetailRequestPacket(int containerId, String selectorT
     }
 
     private record PreviewSourceGroup(DynamicIngredientGroup group) {
-    }
-
-    private static boolean belongsTo(DynamicRecipeRecord record, AnalogyTeachingMenu menu) {
-        return record.dimensionId().equals(menu.getDimensionId())
-                && record.colonyId() == menu.getColonyId()
-                && record.buildingPos().equals(menu.getBuildingPos())
-                && record.moduleRuntimeId() == menu.getModuleRuntimeId()
-                && record.moduleKey().equals(menu.getModuleKey());
     }
 
     private static void reject(ServerPlayer sender, LearnedRecipeDetailRequestPacket packet, String reason) {

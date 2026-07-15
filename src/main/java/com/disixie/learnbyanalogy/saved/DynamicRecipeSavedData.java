@@ -3,7 +3,9 @@ package com.disixie.learnbyanalogy.saved;
 import com.disixie.learnbyanalogy.LearnByAnalogyMod;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
 import net.minecraft.core.BlockPos;
@@ -21,8 +23,12 @@ public class DynamicRecipeSavedData extends SavedData {
     private static final String RECORDS = "records";
     private static final AtomicBoolean BAD_RECORD_WARNING_LOGGED = new AtomicBoolean();
     private static final AtomicBoolean SERIALIZATION_WARNING_LOGGED = new AtomicBoolean();
+    private static final AtomicBoolean INDEX_RECOVERY_WARNING_LOGGED = new AtomicBoolean();
 
     private final List<DynamicRecipeRecord> records = new ArrayList<>();
+    private final Map<ExactRecordKey, Integer> exactRecordIndexes = new HashMap<>();
+    private final Map<StableRecordKey, Integer> stableRecordIndexes = new HashMap<>();
+    private final Map<ModuleScopeKey, List<Integer>> moduleScopeIndexes = new HashMap<>();
 
     public static DynamicRecipeSavedData get(ServerLevel level) {
         ServerLevel storageLevel = level.getServer().overworld();
@@ -49,7 +55,9 @@ public class DynamicRecipeSavedData extends SavedData {
         String firstFailureType = "";
         for (int index = 0; index < recordTags.size(); index++) {
             try {
-                data.records.add(DynamicRecipeRecord.load(recordTags.getCompound(index)));
+                DynamicRecipeRecord record = DynamicRecipeRecord.load(recordTags.getCompound(index));
+                data.records.add(record);
+                data.indexRecord(record, data.records.size() - 1);
             } catch (RuntimeException exception) {
                 skippedRecords++;
                 if (firstSkippedIndex < 0) {
@@ -72,23 +80,30 @@ public class DynamicRecipeSavedData extends SavedData {
     }
 
     public void putOrUpdate(DynamicRecipeRecord record) {
-        String key = record.key();
-        for (int index = 0; index < records.size(); index++) {
-            DynamicRecipeRecord existing = records.get(index);
-            if (existing.key().equals(key)) {
-                records.set(index, record.withTimes(existing.createdGameTime(), record.updatedGameTime()));
-                setDirty();
-                if (LearnByAnalogyMod.LOGGER.isDebugEnabled()) {
-                    logRecord("updated", key, record);
-                }
-                return;
+        ExactRecordKey exactKey = ExactRecordKey.from(record);
+        Integer recordIndex = exactRecordIndexes.get(exactKey);
+        if (recordIndex != null && !ExactRecordKey.from(records.get(recordIndex)).equals(exactKey)) {
+            rebuildIndexes();
+            recordIndex = exactRecordIndexes.get(exactKey);
+            if (INDEX_RECOVERY_WARNING_LOGGED.compareAndSet(false, true)) {
+                LearnByAnalogyMod.LOGGER.warn(LOG_PREFIX + " index inconsistency recovered by rebuild");
             }
+        }
+        if (recordIndex != null) {
+            DynamicRecipeRecord existing = records.get(recordIndex);
+            records.set(recordIndex, record.withTimes(existing.createdGameTime(), record.updatedGameTime()));
+            setDirty();
+            if (LearnByAnalogyMod.LOGGER.isDebugEnabled()) {
+                logRecord("updated", record.key(), record);
+            }
+            return;
         }
 
         records.add(record);
+        indexRecord(record, records.size() - 1);
         setDirty();
         if (LearnByAnalogyMod.LOGGER.isDebugEnabled()) {
-            logRecord("saved", key, record);
+            logRecord("saved", record.key(), record);
         }
     }
 
@@ -100,15 +115,56 @@ public class DynamicRecipeSavedData extends SavedData {
             String moduleKey,
             String minecoloniesRecipeToken
     ) {
-        String key = DynamicRecipeRecord.key(
+        Integer recordIndex = exactRecordIndexes.get(new ExactRecordKey(
                 dimensionId,
                 colonyId,
-                buildingPos,
+                buildingPos.asLong(),
                 moduleRuntimeId,
                 moduleKey,
                 minecoloniesRecipeToken
-        );
-        return records.stream().filter(record -> record.key().equals(key)).findFirst();
+        ));
+        return recordIndex == null ? Optional.empty() : Optional.of(records.get(recordIndex));
+    }
+
+    public Optional<DynamicRecipeRecord> findStable(
+            ResourceLocation dimensionId,
+            int colonyId,
+            BlockPos buildingPos,
+            String moduleKey,
+            String minecoloniesRecipeToken
+    ) {
+        Integer recordIndex = stableRecordIndexes.get(new StableRecordKey(
+                dimensionId,
+                colonyId,
+                buildingPos.asLong(),
+                moduleKey,
+                minecoloniesRecipeToken
+        ));
+        return recordIndex == null ? Optional.empty() : Optional.of(records.get(recordIndex));
+    }
+
+    public List<DynamicRecipeRecord> listForModule(
+            ResourceLocation dimensionId,
+            int colonyId,
+            BlockPos buildingPos,
+            int moduleRuntimeId,
+            String moduleKey
+    ) {
+        List<Integer> recordIndexes = moduleScopeIndexes.get(new ModuleScopeKey(
+                dimensionId,
+                colonyId,
+                buildingPos.asLong(),
+                moduleRuntimeId,
+                moduleKey
+        ));
+        if (recordIndexes == null || recordIndexes.isEmpty()) {
+            return List.of();
+        }
+        List<DynamicRecipeRecord> scopedRecords = new ArrayList<>(recordIndexes.size());
+        for (int recordIndex : recordIndexes) {
+            scopedRecords.add(records.get(recordIndex));
+        }
+        return List.copyOf(scopedRecords);
     }
 
     public List<DynamicRecipeRecord> listAll() {
@@ -147,6 +203,21 @@ public class DynamicRecipeSavedData extends SavedData {
         return tag;
     }
 
+    private void rebuildIndexes() {
+        exactRecordIndexes.clear();
+        stableRecordIndexes.clear();
+        moduleScopeIndexes.clear();
+        for (int index = 0; index < records.size(); index++) {
+            indexRecord(records.get(index), index);
+        }
+    }
+
+    private void indexRecord(DynamicRecipeRecord record, int index) {
+        exactRecordIndexes.putIfAbsent(ExactRecordKey.from(record), index);
+        stableRecordIndexes.putIfAbsent(StableRecordKey.from(record), index);
+        moduleScopeIndexes.computeIfAbsent(ModuleScopeKey.from(record), ignored -> new ArrayList<>()).add(index);
+    }
+
     private static void logRecord(String action, String key, DynamicRecipeRecord record) {
         int candidateCount = record.ingredientGroups().stream()
                 .mapToInt(group -> group.candidates().size())
@@ -169,5 +240,61 @@ public class DynamicRecipeSavedData extends SavedData {
 
     private static void log(String message, Object... arguments) {
         LearnByAnalogyMod.LOGGER.debug(LOG_PREFIX + " " + message, arguments);
+    }
+
+    private record ExactRecordKey(
+            ResourceLocation dimensionId,
+            int colonyId,
+            long buildingPos,
+            int moduleRuntimeId,
+            String moduleKey,
+            String minecoloniesRecipeToken
+    ) {
+        private static ExactRecordKey from(DynamicRecipeRecord record) {
+            return new ExactRecordKey(
+                    record.dimensionId(),
+                    record.colonyId(),
+                    record.buildingPos().asLong(),
+                    record.moduleRuntimeId(),
+                    record.moduleKey(),
+                    record.minecoloniesRecipeToken()
+            );
+        }
+    }
+
+    private record StableRecordKey(
+            ResourceLocation dimensionId,
+            int colonyId,
+            long buildingPos,
+            String moduleKey,
+            String minecoloniesRecipeToken
+    ) {
+        private static StableRecordKey from(DynamicRecipeRecord record) {
+            return new StableRecordKey(
+                    record.dimensionId(),
+                    record.colonyId(),
+                    record.buildingPos().asLong(),
+                    record.moduleKey(),
+                    record.minecoloniesRecipeToken()
+            );
+        }
+    }
+
+    private record ModuleScopeKey(
+            ResourceLocation dimensionId,
+            int colonyId,
+            long buildingPos,
+            int moduleRuntimeId,
+            String moduleKey
+    ) {
+        private static ModuleScopeKey from(DynamicRecipeRecord record) {
+            return new ModuleScopeKey(
+                    record.dimensionId(),
+                    record.colonyId(),
+                    record.buildingPos().asLong(),
+                    record.moduleRuntimeId(),
+                    record.moduleKey()
+            );
+        }
     }
 }

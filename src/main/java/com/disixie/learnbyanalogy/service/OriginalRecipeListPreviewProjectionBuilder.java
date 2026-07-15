@@ -29,8 +29,8 @@ public final class OriginalRecipeListPreviewProjectionBuilder {
         int[] globalCandidateBudget = {OriginalRecipeListPreviewResponsePacket.MAX_TOTAL_CANDIDATE_STACKS};
         int truncated = 0;
         int omitted = 0;
-        for (DynamicRecipeRecord record : DynamicRecipeSavedData.get(context.level()).listAll()) {
-            if (!belongsTo(record, request)) continue;
+        for (DynamicRecipeRecord record : DynamicRecipeSavedData.get(context.level()).listForModule(
+                request.dimensionId(), request.colonyId(), request.buildingPos(), request.moduleRuntimeId(), request.moduleKey())) {
             if (entries.size() >= OriginalRecipeListPreviewResponsePacket.MAX_ENTRIES) { omitted++; continue; }
             IToken<?> token = findToken(context.module().getRecipes(), record.minecoloniesRecipeToken());
             if (token == null) { continue; }
@@ -137,11 +137,6 @@ public final class OriginalRecipeListPreviewProjectionBuilder {
     private static List<Integer> unit(int[] ids, int index) {
         if (ids[index] < 0) return List.of(index);
         List<Integer> result = new ArrayList<>(); for (int i = 0; i < ids.length; i++) if (ids[i] == ids[index]) result.add(i); return result;
-    }
-    private static boolean belongsTo(DynamicRecipeRecord record, OriginalRecipeListPreviewRequestPacket request) {
-        return record.dimensionId().equals(request.dimensionId()) && record.colonyId() == request.colonyId()
-                && record.buildingPos().equals(request.buildingPos()) && record.moduleRuntimeId() == request.moduleRuntimeId()
-                && record.moduleKey().equals(request.moduleKey());
     }
     private record Projection(OriginalRecipeListPreviewResponsePacket.Entry entry, boolean truncated, int[] groupToSlot, List<Integer> passthroughSlots) { }
 }

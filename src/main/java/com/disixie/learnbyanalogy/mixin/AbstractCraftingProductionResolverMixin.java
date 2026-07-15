@@ -90,8 +90,7 @@ public abstract class AbstractCraftingProductionResolverMixin {
         String lookupMode = "exact";
         String missReason = "exact key miss";
         if (recordOptional.isEmpty()) {
-            recordOptional = findStableRecord(
-                    savedData,
+            recordOptional = savedData.findStable(
                     level.dimension().location(),
                     colony.getID(),
                     building.getID(),
@@ -209,23 +208,6 @@ public abstract class AbstractCraftingProductionResolverMixin {
             }
         }
         return requests;
-    }
-
-    private static Optional<DynamicRecipeRecord> findStableRecord(
-            DynamicRecipeSavedData savedData,
-            ResourceLocation dimensionId,
-            int colonyId,
-            net.minecraft.core.BlockPos buildingPos,
-            String moduleKey,
-            String minecoloniesRecipeToken
-    ) {
-        return savedData.listAll().stream()
-                .filter(record -> record.dimensionId().equals(dimensionId))
-                .filter(record -> record.colonyId() == colonyId)
-                .filter(record -> record.buildingPos().equals(buildingPos))
-                .filter(record -> record.moduleKey().equals(moduleKey))
-                .filter(record -> record.minecoloniesRecipeToken().equals(minecoloniesRecipeToken))
-                .findFirst();
     }
 
     private static boolean recordMatchesOutput(DynamicRecipeRecord record, IRecipeStorage storage) {

@@ -76,9 +76,13 @@ public record LearnedRecipeListRequestPacket(int containerId) {
                 return;
             }
 
-            List<DynamicRecipeRecord> scopedRecords = DynamicRecipeSavedData.get(level).listAll().stream()
-                    .filter(record -> belongsTo(record, menu))
-                    .toList();
+            List<DynamicRecipeRecord> scopedRecords = DynamicRecipeSavedData.get(level).listForModule(
+                    menu.getDimensionId(),
+                    menu.getColonyId(),
+                    menu.getBuildingPos(),
+                    menu.getModuleRuntimeId(),
+                    menu.getModuleKey()
+            );
             Set<String> activeRecipeTokens = module.getRecipes().stream()
                     .filter(token -> token != null)
                     .map(String::valueOf)
@@ -99,14 +103,6 @@ public record LearnedRecipeListRequestPacket(int containerId) {
             ModNetwork.CHANNEL.send(PacketDistributor.PLAYER.with(() -> sender), response);
         });
         ctx.setPacketHandled(true);
-    }
-
-    private static boolean belongsTo(DynamicRecipeRecord record, AnalogyTeachingMenu menu) {
-        return record.dimensionId().equals(menu.getDimensionId())
-                && record.colonyId() == menu.getColonyId()
-                && record.buildingPos().equals(menu.getBuildingPos())
-                && record.moduleRuntimeId() == menu.getModuleRuntimeId()
-                && record.moduleKey().equals(menu.getModuleKey());
     }
 
     private static LearnedRecipeListResponsePacket.Entry toEntry(DynamicRecipeRecord record) {
