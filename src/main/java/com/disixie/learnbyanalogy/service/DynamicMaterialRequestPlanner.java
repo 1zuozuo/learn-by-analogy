@@ -13,6 +13,7 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -24,20 +25,26 @@ public final class DynamicMaterialRequestPlanner {
     private static final String LOG_PREFIX = "[LearnByAnalogy][MaterialRequest]";
     private static final String WAREHOUSE_LOG_PREFIX = "[LearnByAnalogy][WarehousePlanner]";
     private static final String PLAN_LOG_PREFIX = "[LearnByAnalogy][Plan]";
+    private static final AtomicBoolean BUILDING_INVENTORY_WARNING_LOGGED = new AtomicBoolean();
+    private static final AtomicBoolean HANDLER_INVENTORY_WARNING_LOGGED = new AtomicBoolean();
+    private static final AtomicBoolean WAREHOUSE_INVENTORY_WARNING_LOGGED = new AtomicBoolean();
 
     private DynamicMaterialRequestPlanner() {
     }
 
     public static PlanResult plan(IBuilding building, DynamicRecipeRecord record) {
-        AvailableItemCounter available = collectBuildingInventory(building);
+        boolean diagnosticsEnabled = LearnByAnalogyMod.LOGGER.isDebugEnabled();
+        AvailableItemCounter available = collectBuildingInventory(building, diagnosticsEnabled);
         List<DynamicIngredientGroup> groups = record.ingredientGroups().stream()
                 .sorted(Comparator.comparingInt(DynamicIngredientGroup::slotIndex))
                 .toList();
         groups = MineColoniesIgnoredIngredientFilter.filterGroups(record.originalRecipeId(), groups);
         if (groups.isEmpty()) {
-            log("recipeId={} output={} record=hit replacementInputs=[] candidateSelection=fallback_original reason=all dynamic ingredient groups were ignored",
-                    record.originalRecipeId(),
-                    record.primaryOutputItemId());
+            if (diagnosticsEnabled) {
+                log("recipeId={} output={} record=hit replacementInputs=[] candidateSelection=fallback_original reason=all dynamic ingredient groups were ignored",
+                        record.originalRecipeId(),
+                        record.primaryOutputItemId());
+            }
             return new PlanResult(
                     false,
                     "fallback_original",
@@ -48,15 +55,15 @@ public final class DynamicMaterialRequestPlanner {
             );
         }
 
-        WarehouseStock warehouseStock = collectWarehouseStock(building);
-        PlanAttempt crossSourcePlan = tryCrossSourcePlan(record, groups, available, warehouseStock);
+        WarehouseStock warehouseStock = collectWarehouseStock(building, diagnosticsEnabled);
+        PlanAttempt crossSourcePlan = tryCrossSourcePlan(record, groups, available, warehouseStock, diagnosticsEnabled);
         if (crossSourcePlan.success()) {
             return new PlanResult(
                     true,
                     "cross_source",
                     mergeInputs(crossSourcePlan.inputs()),
                     warehouseStock.apiUsed(),
-                    crossSourcePlan.selectionSummary(),
+                    diagnosticsEnabled ? crossSourcePlan.selectionSummary() : "",
                     "selected each dynamic group independently from building inventory, warehouse stock, or first candidate"
             );
         }
@@ -75,10 +82,11 @@ public final class DynamicMaterialRequestPlanner {
             DynamicRecipeRecord record,
             List<DynamicIngredientGroup> groups,
             AvailableItemCounter buildingAvailable,
-            WarehouseStock warehouseStock
+            WarehouseStock warehouseStock,
+            boolean diagnosticsEnabled
     ) {
         List<ItemStorage> requestInputs = new ArrayList<>();
-        List<String> selections = new ArrayList<>();
+        List<String> selections = diagnosticsEnabled ? new ArrayList<>() : List.of();
         AvailableItemCounter remainingBuilding = buildingAvailable.copy();
         AvailableItemCounter remainingWarehouse = warehouseStock.counter().copy();
 
@@ -86,10 +94,12 @@ public final class DynamicMaterialRequestPlanner {
             int required = requiredCount(group);
             DynamicIngredientCandidate buildingCandidate = selectCandidate(group, remainingBuilding, required);
             if (buildingCandidate != null && remainingBuilding.tryConsume(buildingCandidate.itemId(), required)) {
-                selections.add("slot=" + group.slotIndex() + " source=building item=" + buildingCandidate.itemId()
-                        + " amount=" + required);
-                planLog("recipeId={} group={} source=building item={} count={}",
-                        record.originalRecipeId(), group.slotIndex(), buildingCandidate.itemId(), required);
+                if (diagnosticsEnabled) {
+                    selections.add("slot=" + group.slotIndex() + " source=building item=" + buildingCandidate.itemId()
+                            + " amount=" + required);
+                    planLog("recipeId={} group={} source=building item={} count={}",
+                            record.originalRecipeId(), group.slotIndex(), buildingCandidate.itemId(), required);
+                }
                 continue;
             }
 
@@ -103,10 +113,12 @@ public final class DynamicMaterialRequestPlanner {
                             + group.slotIndex(), selections);
                 }
                 requestInputs.add(storage);
-                selections.add("slot=" + group.slotIndex() + " source=warehouse item=" + warehouseCandidate.itemId()
-                        + " amount=" + required);
-                planLog("recipeId={} group={} source=warehouse item={} count={}",
-                        record.originalRecipeId(), group.slotIndex(), warehouseCandidate.itemId(), required);
+                if (diagnosticsEnabled) {
+                    selections.add("slot=" + group.slotIndex() + " source=warehouse item=" + warehouseCandidate.itemId()
+                            + " amount=" + required);
+                    planLog("recipeId={} group={} source=warehouse item={} count={}",
+                            record.originalRecipeId(), group.slotIndex(), warehouseCandidate.itemId(), required);
+                }
                 continue;
             }
 
@@ -121,30 +133,45 @@ public final class DynamicMaterialRequestPlanner {
                         + group.slotIndex(), selections);
             }
             requestInputs.add(storage);
-            selections.add("slot=" + group.slotIndex() + " source=first_candidate item=" + firstCandidate.itemId()
-                    + " amount=" + required);
-            planLog("recipeId={} group={} source=first_candidate item={} count={} reason=no building or warehouse candidate",
-                    record.originalRecipeId(), group.slotIndex(), firstCandidate.itemId(), required);
+            if (diagnosticsEnabled) {
+                selections.add("slot=" + group.slotIndex() + " source=first_candidate item=" + firstCandidate.itemId()
+                        + " amount=" + required);
+                planLog("recipeId={} group={} source=first_candidate item={} count={} reason=no building or warehouse candidate",
+                        record.originalRecipeId(), group.slotIndex(), firstCandidate.itemId(), required);
+            }
         }
 
         return new PlanAttempt(true, requestInputs, "ok", selections);
     }
 
-    private static PlanAttempt tryBuildingInventoryPlan(List<DynamicIngredientGroup> groups, AvailableItemCounter available) {
-        return tryCounterPlan(groups, available, true);
+    private static PlanAttempt tryBuildingInventoryPlan(
+            List<DynamicIngredientGroup> groups,
+            AvailableItemCounter available,
+            boolean diagnosticsEnabled
+    ) {
+        return tryCounterPlan(groups, available, true, diagnosticsEnabled);
     }
 
-    private static PlanAttempt tryCounterPlan(List<DynamicIngredientGroup> groups, AvailableItemCounter available, boolean allowPerGroupFallback) {
-        PlanAttempt cohesivePlan = tryCohesiveEquivalentGroupPlan(groups, available);
+    private static PlanAttempt tryCounterPlan(
+            List<DynamicIngredientGroup> groups,
+            AvailableItemCounter available,
+            boolean allowPerGroupFallback,
+            boolean diagnosticsEnabled
+    ) {
+        PlanAttempt cohesivePlan = tryCohesiveEquivalentGroupPlan(groups, available, diagnosticsEnabled);
         if (cohesivePlan.success() || !allowPerGroupFallback) {
             return cohesivePlan;
         }
-        return tryPerGroupPlan(groups, available);
+        return tryPerGroupPlan(groups, available, diagnosticsEnabled);
     }
 
-    private static PlanAttempt tryCohesiveEquivalentGroupPlan(List<DynamicIngredientGroup> groups, AvailableItemCounter sourceAvailable) {
+    private static PlanAttempt tryCohesiveEquivalentGroupPlan(
+            List<DynamicIngredientGroup> groups,
+            AvailableItemCounter sourceAvailable,
+            boolean diagnosticsEnabled
+    ) {
         List<ItemStorage> inputs = new ArrayList<>();
-        List<String> selections = new ArrayList<>();
+        List<String> selections = diagnosticsEnabled ? new ArrayList<>() : List.of();
         AvailableItemCounter available = sourceAvailable.copy();
         Map<String, List<DynamicIngredientGroup>> equivalentGroups = new LinkedHashMap<>();
         for (DynamicIngredientGroup group : groups) {
@@ -172,14 +199,20 @@ public final class DynamicMaterialRequestPlanner {
                         + slotSummary(groupSet), selections);
             }
             inputs.add(storage);
-            selections.add("slots=" + slotSummary(groupSet) + " item=" + selected.itemId() + " amount=" + totalRequired);
+            if (diagnosticsEnabled) {
+                selections.add("slots=" + slotSummary(groupSet) + " item=" + selected.itemId() + " amount=" + totalRequired);
+            }
         }
         return new PlanAttempt(!inputs.isEmpty() || groups.isEmpty(), inputs, "ok", selections);
     }
 
-    private static PlanAttempt tryPerGroupPlan(List<DynamicIngredientGroup> groups, AvailableItemCounter sourceAvailable) {
+    private static PlanAttempt tryPerGroupPlan(
+            List<DynamicIngredientGroup> groups,
+            AvailableItemCounter sourceAvailable,
+            boolean diagnosticsEnabled
+    ) {
         List<ItemStorage> inputs = new ArrayList<>();
-        List<String> selections = new ArrayList<>();
+        List<String> selections = diagnosticsEnabled ? new ArrayList<>() : List.of();
         AvailableItemCounter available = sourceAvailable.copy();
         for (DynamicIngredientGroup group : groups) {
             DynamicIngredientCandidate selected = group.candidates().stream()
@@ -197,14 +230,16 @@ public final class DynamicMaterialRequestPlanner {
                 return new PlanAttempt(false, inputs, "candidate item missing from registry for group " + group.slotIndex(), selections);
             }
             inputs.add(storage);
-            selections.add("slot=" + group.slotIndex() + " item=" + selected.itemId() + " amount=" + requiredCount(group));
+            if (diagnosticsEnabled) {
+                selections.add("slot=" + group.slotIndex() + " item=" + selected.itemId() + " amount=" + requiredCount(group));
+            }
         }
         return new PlanAttempt(!inputs.isEmpty() || groups.isEmpty(), inputs, "ok", selections);
     }
 
-    private static PlanAttempt tryFirstCandidatePlan(List<DynamicIngredientGroup> groups) {
+    private static PlanAttempt tryFirstCandidatePlan(List<DynamicIngredientGroup> groups, boolean diagnosticsEnabled) {
         List<ItemStorage> inputs = new ArrayList<>();
-        List<String> selections = new ArrayList<>();
+        List<String> selections = diagnosticsEnabled ? new ArrayList<>() : List.of();
         for (DynamicIngredientGroup group : groups) {
             if (group.candidates().isEmpty()) {
                 return new PlanAttempt(false, inputs, "no candidate in group " + group.slotIndex(), selections);
@@ -215,7 +250,9 @@ public final class DynamicMaterialRequestPlanner {
                 return new PlanAttempt(false, inputs, "first candidate item missing from registry for group " + group.slotIndex(), selections);
             }
             inputs.add(storage);
-            selections.add("slot=" + group.slotIndex() + " item=" + selected.itemId() + " amount=" + requiredCount(group));
+            if (diagnosticsEnabled) {
+                selections.add("slot=" + group.slotIndex() + " item=" + selected.itemId() + " amount=" + requiredCount(group));
+            }
         }
         return new PlanAttempt(!inputs.isEmpty() || groups.isEmpty(), inputs, "ok", selections);
     }
@@ -231,15 +268,17 @@ public final class DynamicMaterialRequestPlanner {
                 .orElse(null);
     }
 
-    private static AvailableItemCounter collectBuildingInventory(IBuilding building) {
+    private static AvailableItemCounter collectBuildingInventory(IBuilding building, boolean diagnosticsEnabled) {
         AvailableItemCounter counter = new AvailableItemCounter();
         try {
             InventoryUtils.getBuildingInventory(building).forEach(counter::addStack);
         } catch (RuntimeException exception) {
-            log("building inventory read failed buildingPos={} type={} message={}",
-                    building == null ? "null" : building.getID(),
-                    exception.getClass().getName(),
-                    exception.getMessage());
+            if (BUILDING_INVENTORY_WARNING_LOGGED.compareAndSet(false, true)) {
+                LearnByAnalogyMod.LOGGER.warn(LOG_PREFIX + " building inventory read failed buildingPos={} type={} message={}",
+                        building == null ? "null" : building.getID(),
+                        exception.getClass().getName(),
+                        exception.getMessage());
+            }
         }
 
         try {
@@ -247,15 +286,17 @@ public final class DynamicMaterialRequestPlanner {
                 InventoryUtils.getItemHandlerAsList(handler).forEach(counter::addStack);
             }
         } catch (RuntimeException exception) {
-            log("handler inventory read failed buildingPos={} type={} message={}",
-                    building == null ? "null" : building.getID(),
-                    exception.getClass().getName(),
-                    exception.getMessage());
+            if (HANDLER_INVENTORY_WARNING_LOGGED.compareAndSet(false, true)) {
+                LearnByAnalogyMod.LOGGER.warn(LOG_PREFIX + " handler inventory read failed buildingPos={} type={} message={}",
+                        building == null ? "null" : building.getID(),
+                        exception.getClass().getName(),
+                        exception.getMessage());
+            }
         }
         return counter;
     }
 
-    private static WarehouseStock collectWarehouseStock(IBuilding building) {
+    private static WarehouseStock collectWarehouseStock(IBuilding building, boolean diagnosticsEnabled) {
         AvailableItemCounter counter = new AvailableItemCounter();
         try {
             List<IWareHouse> warehouses = building.getColony().getServerBuildingManager().getWareHouses();
@@ -265,11 +306,16 @@ public final class DynamicMaterialRequestPlanner {
                 }
             }
             String apiUsed = "IColony#getServerBuildingManager#getWareHouses#getHandlers";
-            warehouseLog("lookup api={} warehouseCount={} counts={}", apiUsed, warehouses.size(), counter.summary());
+            if (diagnosticsEnabled) {
+                warehouseLog("lookup api={} warehouseCount={} counts={}", apiUsed, warehouses.size(), counter.summary());
+            }
             return new WarehouseStock(true, apiUsed, counter);
         } catch (RuntimeException exception) {
             String reason = exception.getClass().getName() + ": " + exception.getMessage();
-            warehouseLog("lookup api=IColony#getServerBuildingManager#getWareHouses#getHandlers unavailable reason={}", reason);
+            if (WAREHOUSE_INVENTORY_WARNING_LOGGED.compareAndSet(false, true)) {
+                LearnByAnalogyMod.LOGGER.warn(WAREHOUSE_LOG_PREFIX + " lookup api=IColony#getServerBuildingManager#getWareHouses#getHandlers unavailable reason={}",
+                        reason);
+            }
             return new WarehouseStock(false, "unavailable: " + reason, counter);
         }
     }
@@ -324,15 +370,15 @@ public final class DynamicMaterialRequestPlanner {
     }
 
     private static void log(String message, Object... arguments) {
-        LearnByAnalogyMod.LOGGER.info(LOG_PREFIX + " " + message, arguments);
+        LearnByAnalogyMod.LOGGER.debug(LOG_PREFIX + " " + message, arguments);
     }
 
     private static void warehouseLog(String message, Object... arguments) {
-        LearnByAnalogyMod.LOGGER.info(WAREHOUSE_LOG_PREFIX + " " + message, arguments);
+        LearnByAnalogyMod.LOGGER.debug(WAREHOUSE_LOG_PREFIX + " " + message, arguments);
     }
 
     private static void planLog(String message, Object... arguments) {
-        LearnByAnalogyMod.LOGGER.info(PLAN_LOG_PREFIX + " " + message, arguments);
+        LearnByAnalogyMod.LOGGER.debug(PLAN_LOG_PREFIX + " " + message, arguments);
     }
 
     private record PlanAttempt(boolean success, List<ItemStorage> inputs, String reason, List<String> selections) {

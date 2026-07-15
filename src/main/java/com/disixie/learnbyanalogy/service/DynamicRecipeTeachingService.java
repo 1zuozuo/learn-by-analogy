@@ -322,12 +322,14 @@ public final class DynamicRecipeTeachingService {
         try {
             DynamicRecipeRecord record = buildDynamicRecipeRecord(level, colony, building, menu, recipe, familyResult, storage, token);
             DynamicRecipeSavedData.get(level).putOrUpdate(record);
-            savedDataLog("saved dynamic record recipeId={} key={} tokenShort={} ingredientGroupCount={} candidateCount={}",
-                    recipe.getId(),
-                    record.key(),
-                    DynamicRecipeSavedData.shortToken(record.minecoloniesRecipeToken()),
-                    record.ingredientGroups().size(),
-                    record.ingredientGroups().stream().mapToInt(group -> group.candidates().size()).sum());
+            if (LearnByAnalogyMod.LOGGER.isDebugEnabled()) {
+                LearnByAnalogyMod.LOGGER.debug(SAVED_DATA_LOG_PREFIX + " saved dynamic record recipeId={} key={} tokenShort={} ingredientGroupCount={} candidateCount={}",
+                        recipe.getId(),
+                        record.key(),
+                        DynamicRecipeSavedData.shortToken(record.minecoloniesRecipeToken()),
+                        record.ingredientGroups().size(),
+                        record.ingredientGroups().stream().mapToInt(group -> group.candidates().size()).sum());
+            }
             return true;
         } catch (RuntimeException exception) {
             savedDataLog("save failed recipeId={} tokenShort={} type={} message={}",
@@ -469,7 +471,7 @@ public final class DynamicRecipeTeachingService {
     }
 
     private static void savedDataLog(String message, Object... arguments) {
-        LearnByAnalogyMod.LOGGER.info(SAVED_DATA_LOG_PREFIX + " " + message, arguments);
+        LearnByAnalogyMod.LOGGER.warn(SAVED_DATA_LOG_PREFIX + " " + message, arguments);
     }
 
     private static void releaseBoundaryLog(String message, Object... arguments) {

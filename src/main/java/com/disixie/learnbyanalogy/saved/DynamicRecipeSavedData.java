@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicBoolean;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
@@ -18,6 +19,8 @@ public class DynamicRecipeSavedData extends SavedData {
     private static final String LOG_PREFIX = "[LearnByAnalogy][SavedData]";
     private static final String SCHEMA_VERSION = "schemaVersion";
     private static final String RECORDS = "records";
+    private static final AtomicBoolean BAD_RECORD_WARNING_LOGGED = new AtomicBoolean();
+    private static final AtomicBoolean SERIALIZATION_WARNING_LOGGED = new AtomicBoolean();
 
     private final List<DynamicRecipeRecord> records = new ArrayList<>();
 
@@ -28,10 +31,12 @@ public class DynamicRecipeSavedData extends SavedData {
                 DynamicRecipeSavedData::new,
                 DATA_NAME
         );
-        log("get dimension={} storageDimension={} recordsLoadedCount={}",
-                level.dimension().location(),
-                storageLevel.dimension().location(),
-                data.size());
+        if (LearnByAnalogyMod.LOGGER.isDebugEnabled()) {
+            log("get dimension={} storageDimension={} recordsLoadedCount={}",
+                    level.dimension().location(),
+                    storageLevel.dimension().location(),
+                    data.size());
+        }
         return data;
     }
 
@@ -39,18 +44,30 @@ public class DynamicRecipeSavedData extends SavedData {
         DynamicRecipeSavedData data = new DynamicRecipeSavedData();
         int schemaVersion = tag.getInt(SCHEMA_VERSION);
         ListTag recordTags = tag.getList(RECORDS, Tag.TAG_COMPOUND);
+        int skippedRecords = 0;
+        int firstSkippedIndex = -1;
+        String firstFailureType = "";
         for (int index = 0; index < recordTags.size(); index++) {
             try {
                 data.records.add(DynamicRecipeRecord.load(recordTags.getCompound(index)));
             } catch (RuntimeException exception) {
-                log("bad record skipped index={} schemaVersion={} type={} message={}",
-                        index,
-                        schemaVersion,
-                        exception.getClass().getName(),
-                        exception.getMessage());
+                skippedRecords++;
+                if (firstSkippedIndex < 0) {
+                    firstSkippedIndex = index;
+                    firstFailureType = exception.getClass().getName();
+                }
             }
         }
-        log("load recordsLoadedCount={} schemaVersion={}", data.records.size(), schemaVersion);
+        if (skippedRecords > 0 && BAD_RECORD_WARNING_LOGGED.compareAndSet(false, true)) {
+            LearnByAnalogyMod.LOGGER.warn(LOG_PREFIX + " bad records skipped count={} firstIndex={} schemaVersion={} firstType={}",
+                    skippedRecords,
+                    firstSkippedIndex,
+                    schemaVersion,
+                    firstFailureType);
+        }
+        if (LearnByAnalogyMod.LOGGER.isDebugEnabled()) {
+            log("load recordsLoadedCount={} schemaVersion={}", data.records.size(), schemaVersion);
+        }
         return data;
     }
 
@@ -61,14 +78,18 @@ public class DynamicRecipeSavedData extends SavedData {
             if (existing.key().equals(key)) {
                 records.set(index, record.withTimes(existing.createdGameTime(), record.updatedGameTime()));
                 setDirty();
-                logRecord("updated", key, record);
+                if (LearnByAnalogyMod.LOGGER.isDebugEnabled()) {
+                    logRecord("updated", key, record);
+                }
                 return;
             }
         }
 
         records.add(record);
         setDirty();
-        logRecord("saved", key, record);
+        if (LearnByAnalogyMod.LOGGER.isDebugEnabled()) {
+            logRecord("saved", key, record);
+        }
     }
 
     public Optional<DynamicRecipeRecord> find(
@@ -102,16 +123,25 @@ public class DynamicRecipeSavedData extends SavedData {
     public CompoundTag save(CompoundTag tag) {
         tag.putInt(SCHEMA_VERSION, DynamicRecipeRecord.CURRENT_SCHEMA_VERSION);
         ListTag recordTags = new ListTag();
+        int skippedRecords = 0;
+        String firstRecordKey = "";
+        String firstFailureType = "";
         for (DynamicRecipeRecord record : records) {
             try {
                 recordTags.add(record.save());
             } catch (RuntimeException exception) {
-                log("serialization failure recordKey={} recipeId={} type={} message={}",
-                        record.key(),
-                        record.originalRecipeId(),
-                        exception.getClass().getName(),
-                        exception.getMessage());
+                skippedRecords++;
+                if (firstRecordKey.isEmpty()) {
+                    firstRecordKey = record.key();
+                    firstFailureType = exception.getClass().getName();
+                }
             }
+        }
+        if (skippedRecords > 0 && SERIALIZATION_WARNING_LOGGED.compareAndSet(false, true)) {
+            LearnByAnalogyMod.LOGGER.warn(LOG_PREFIX + " serialization failures skipped count={} firstRecordKey={} firstType={}",
+                    skippedRecords,
+                    firstRecordKey,
+                    firstFailureType);
         }
         tag.put(RECORDS, recordTags);
         return tag;
@@ -138,6 +168,6 @@ public class DynamicRecipeSavedData extends SavedData {
     }
 
     private static void log(String message, Object... arguments) {
-        LearnByAnalogyMod.LOGGER.info(LOG_PREFIX + " " + message, arguments);
+        LearnByAnalogyMod.LOGGER.debug(LOG_PREFIX + " " + message, arguments);
     }
 }

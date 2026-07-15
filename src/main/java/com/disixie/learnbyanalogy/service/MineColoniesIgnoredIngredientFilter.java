@@ -48,7 +48,9 @@ public final class MineColoniesIgnoredIngredientFilter {
             ItemStack stack = input.getItemStack();
             Optional<String> reason = ignoredReason(stack);
             if (reason.isPresent()) {
-                logIgnored(recipeId, ForgeRegistries.ITEMS.getKey(stack.getItem()), reason.get());
+                if (LearnByAnalogyMod.LOGGER.isDebugEnabled()) {
+                    logIgnored(recipeId, ForgeRegistries.ITEMS.getKey(stack.getItem()), reason.get());
+                }
                 continue;
             }
             filtered.add(input);
@@ -63,7 +65,9 @@ public final class MineColoniesIgnoredIngredientFilter {
             for (DynamicIngredientCandidate candidate : group.candidates()) {
                 Optional<String> reason = ignoredReason(candidate.itemId());
                 if (reason.isPresent()) {
-                    logIgnored(recipeId, candidate.itemId(), reason.get());
+                    if (LearnByAnalogyMod.LOGGER.isDebugEnabled()) {
+                        logIgnored(recipeId, candidate.itemId(), reason.get());
+                    }
                     continue;
                 }
                 candidates.add(candidate);
@@ -77,13 +81,13 @@ public final class MineColoniesIgnoredIngredientFilter {
     }
 
     private static void logIgnored(ResourceLocation recipeId, ResourceLocation itemId, String reason) {
-        LearnByAnalogyMod.LOGGER.info(
+        LearnByAnalogyMod.LOGGER.debug(
                 IGNORED_LOG_PREFIX + " recipeId={} item={} reason={}",
                 recipeId,
                 itemId,
                 reason
         );
-        LearnByAnalogyMod.LOGGER.info(
+        LearnByAnalogyMod.LOGGER.debug(
                 RULE_LOG_PREFIX + " rule=structurize_build_tool_item_id matched=true item={}",
                 itemId
         );

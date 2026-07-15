@@ -25,6 +25,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.WeakHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import net.minecraft.resources.ResourceLocation;
@@ -46,6 +47,8 @@ public abstract class AbstractCraftingBuildingModuleMixin {
     private static final String IMPROVE_GUARD_LOG_PREFIX = "[LearnByAnalogy][ImproveGuard]";
     private static final Set<IRecipeStorage> DYNAMIC_TEMPORARY_STORAGES =
             Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<>()));
+    private static final AtomicBoolean TEMPORARY_STORAGE_WARNING_LOGGED = new AtomicBoolean();
+    private static final AtomicBoolean RESERVED_STACKS_WARNING_LOGGED = new AtomicBoolean();
 
     @Shadow
     protected List<IToken<?>> recipes;
@@ -68,6 +71,7 @@ public abstract class AbstractCraftingBuildingModuleMixin {
             boolean checkReserved,
             CallbackInfoReturnable<IRecipeStorage> cir
     ) {
+        boolean diagnosticsEnabled = LearnByAnalogyMod.LOGGER.isDebugEnabled();
         IColony colony = building.getColony();
         ICraftingBuildingModule module = (ICraftingBuildingModule) (Object) this;
         IBuildingModule buildingModule = (IBuildingModule) (Object) this;
@@ -78,20 +82,24 @@ public abstract class AbstractCraftingBuildingModuleMixin {
                 ? -1
                 : buildingModule.getProducer().getRuntimeID();
 
-        runtimeDebugLog(checkReserved, "method=getFirstFulfillableRecipe checkReserved={} count={} buildingPos={} moduleRuntimeId={} moduleKey={} recipesSize={}",
-                checkReserved,
-                count,
-                building.getID(),
-                moduleRuntimeId,
-                moduleKey,
-                recipes.size());
-
-        if (!(colony.getWorld() instanceof ServerLevel level)) {
-            runtimeDebugLog(checkReserved, "checkReserved={} fallback original reason=building world is not ServerLevel buildingPos={} moduleRuntimeId={} moduleKey={}",
+        if (diagnosticsEnabled) {
+            runtimeDebugLog(checkReserved, "method=getFirstFulfillableRecipe checkReserved={} count={} buildingPos={} moduleRuntimeId={} moduleKey={} recipesSize={}",
                     checkReserved,
+                    count,
                     building.getID(),
                     moduleRuntimeId,
-                    moduleKey);
+                    moduleKey,
+                    recipes.size());
+        }
+
+        if (!(colony.getWorld() instanceof ServerLevel level)) {
+            if (diagnosticsEnabled) {
+                runtimeDebugLog(checkReserved, "checkReserved={} fallback original reason=building world is not ServerLevel buildingPos={} moduleRuntimeId={} moduleKey={}",
+                        checkReserved,
+                        building.getID(),
+                        moduleRuntimeId,
+                        moduleKey);
+            }
             return;
         }
 
@@ -101,17 +109,21 @@ public abstract class AbstractCraftingBuildingModuleMixin {
 
         for (IToken<?> token : recipes) {
             if (disabledRecipes.contains(token)) {
-                runtimeDebugLog(checkReserved, "checkReserved={} token={} fallback original reason=disabled token",
-                        checkReserved,
-                        shortToken(token));
+                if (diagnosticsEnabled) {
+                    runtimeDebugLog(checkReserved, "checkReserved={} token={} fallback original reason=disabled token",
+                            checkReserved,
+                            shortToken(token));
+                }
                 continue;
             }
 
             IRecipeStorage originalStorage = IColonyManager.getInstance().getRecipeManager().getRecipes().get(token);
             if (originalStorage == null) {
-                runtimeDebugLog(checkReserved, "checkReserved={} token={} fallback original reason=recipe manager miss",
-                        checkReserved,
-                        shortToken(token));
+                if (diagnosticsEnabled) {
+                    runtimeDebugLog(checkReserved, "checkReserved={} token={} fallback original reason=recipe manager miss",
+                            checkReserved,
+                            shortToken(token));
+                }
                 continue;
             }
 
@@ -146,49 +158,59 @@ public abstract class AbstractCraftingBuildingModuleMixin {
             }
 
             if (recordOptional.isEmpty()) {
-                runtimeDebugLog(checkReserved, "checkReserved={} token={} record=miss lookupMode={} colonyId={} buildingPos={} moduleRuntimeId={} moduleKey={} fallback original",
-                        checkReserved,
-                        shortToken(token),
-                        lookupMode,
-                        colony.getID(),
-                        building.getID(),
-                        moduleRuntimeId,
-                        moduleKey);
+                if (diagnosticsEnabled) {
+                    runtimeDebugLog(checkReserved, "checkReserved={} token={} record=miss lookupMode={} colonyId={} buildingPos={} moduleRuntimeId={} moduleKey={} fallback original",
+                            checkReserved,
+                            shortToken(token),
+                            lookupMode,
+                            colony.getID(),
+                            building.getID(),
+                            moduleRuntimeId,
+                            moduleKey);
+                }
                 continue;
             }
 
             DynamicRecipeRecord record = recordOptional.get();
-            runtimeLog(checkReserved, "checkReserved={} token={} record=hit lookupMode={} storedModuleRuntimeId={} recordKey={} recipeId={}",
-                    checkReserved,
-                    shortToken(token),
-                    lookupMode,
-                    record.moduleRuntimeId(),
-                    record.key(),
-                    record.originalRecipeId());
-
-            if (!recordMatchesOutput(record, candidate)) {
-                runtimeLog(checkReserved, "checkReserved={} token={} record=hit resolver=skipped reason=record output mismatch recordOutput={} storageOutput={} fallback original",
+            if (diagnosticsEnabled) {
+                runtimeLog(checkReserved, "checkReserved={} token={} record=hit lookupMode={} storedModuleRuntimeId={} recordKey={} recipeId={}",
                         checkReserved,
                         shortToken(token),
-                        record.primaryOutputItemId(),
-                        itemId(candidate.getPrimaryOutput()));
+                        lookupMode,
+                        record.moduleRuntimeId(),
+                        record.key(),
+                        record.originalRecipeId());
+            }
+
+            if (!recordMatchesOutput(record, candidate)) {
+                if (diagnosticsEnabled) {
+                    runtimeLog(checkReserved, "checkReserved={} token={} record=hit resolver=skipped reason=record output mismatch recordOutput={} storageOutput={} fallback original",
+                            checkReserved,
+                            shortToken(token),
+                            record.primaryOutputItemId(),
+                            itemId(candidate.getPrimaryOutput()));
+                }
                 continue;
             }
 
             ResolveResult resolveResult = IngredientResolver.resolve(level, building, module, record);
-            runtimeLog(checkReserved, "checkReserved={} token={} resolver={} recordKey={} concreteInputs={} message={}",
-                    checkReserved,
-                    shortToken(token),
-                    resolveResult.success() ? "success" : "fail",
-                    resolveResult.recordKey(),
-                    summarizeInputs(resolveResult.concreteInputs()),
-                    resolveResult.debugMessage());
-
-            if (!resolveResult.success()) {
-                runtimeLog(checkReserved, "checkReserved={} token={} returned=fallback original reason=resolver failed missingGroups={}",
+            if (diagnosticsEnabled) {
+                runtimeLog(checkReserved, "checkReserved={} token={} resolver={} recordKey={} concreteInputs={} message={}",
                         checkReserved,
                         shortToken(token),
-                        resolveResult.missingGroups());
+                        resolveResult.success() ? "success" : "fail",
+                        resolveResult.recordKey(),
+                        summarizeInputs(resolveResult.concreteInputs()),
+                        resolveResult.debugMessage());
+            }
+
+            if (!resolveResult.success()) {
+                if (diagnosticsEnabled) {
+                    runtimeLog(checkReserved, "checkReserved={} token={} returned=fallback original reason=resolver failed missingGroups={}",
+                            checkReserved,
+                            shortToken(token),
+                            resolveResult.missingGroups());
+                }
                 continue;
             }
 
@@ -196,15 +218,22 @@ public abstract class AbstractCraftingBuildingModuleMixin {
             try {
                 temporaryStorage = buildTemporaryStorage(candidate, originalStorage, record, resolveResult);
             } catch (RuntimeException exception) {
-                runtimeLog(checkReserved, "checkReserved={} token={} returned=fallback original reason=temporary storage build failed type={} message={}",
-                        checkReserved,
-                        shortToken(token),
-                        exception.getClass().getName(),
-                        exception.getMessage());
+                if (TEMPORARY_STORAGE_WARNING_LOGGED.compareAndSet(false, true)) {
+                    LearnByAnalogyMod.LOGGER.warn(RUNTIME_LOG_PREFIX + " temporary storage build failed type={} message={}",
+                            exception.getClass().getName(),
+                            exception.getMessage());
+                }
+                if (diagnosticsEnabled) {
+                    runtimeLog(checkReserved, "checkReserved={} token={} returned=fallback original reason=temporary storage build failed type={} message={}",
+                            checkReserved,
+                            shortToken(token),
+                            exception.getClass().getName(),
+                            exception.getMessage());
+                }
                 continue;
             }
 
-            Map<ItemStorage, Integer> reservedMap = createReservedMap(checkReserved, token);
+            Map<ItemStorage, Integer> reservedMap = createReservedMap(checkReserved, token, diagnosticsEnabled);
             if (reservedMap == null) {
                 return;
             }
@@ -215,29 +244,35 @@ public abstract class AbstractCraftingBuildingModuleMixin {
                     fulfillmentInventories,
                     building
             );
-            runtimeLog(checkReserved, "checkReserved={} token={} canFullFillRecipe={} count={} reservedMapSize={} reservedMap={} concreteInputs={}",
-                    checkReserved,
-                    shortToken(token),
-                    canFulfill,
-                    count,
-                    reservedMap.size(),
-                    summarizeReservedMap(reservedMap),
-                    summarizeInputs(temporaryStorage.getInput()));
+            if (diagnosticsEnabled) {
+                runtimeLog(checkReserved, "checkReserved={} token={} canFullFillRecipe={} count={} reservedMapSize={} reservedMap={} concreteInputs={}",
+                        checkReserved,
+                        shortToken(token),
+                        canFulfill,
+                        count,
+                        reservedMap.size(),
+                        summarizeReservedMap(reservedMap),
+                        summarizeInputs(temporaryStorage.getInput()));
+            }
 
             if (canFulfill) {
                 markDynamicTemporaryStorage(temporaryStorage);
-                runtimeLog(checkReserved, "checkReserved={} token={} returned=temporary storage recordKey={} recipeId={} marker=true",
-                        checkReserved,
-                        shortToken(token),
-                        record.key(),
-                        record.originalRecipeId());
+                if (diagnosticsEnabled) {
+                    runtimeLog(checkReserved, "checkReserved={} token={} returned=temporary storage recordKey={} recipeId={} marker=true",
+                            checkReserved,
+                            shortToken(token),
+                            record.key(),
+                            record.originalRecipeId());
+                }
                 cir.setReturnValue(temporaryStorage);
                 return;
             }
 
-            runtimeLog(checkReserved, "checkReserved={} token={} returned=fallback original reason=canFullFillRecipe false",
-                    checkReserved,
-                    shortToken(token));
+            if (diagnosticsEnabled) {
+                runtimeLog(checkReserved, "checkReserved={} token={} returned=fallback original reason=canFullFillRecipe false",
+                        checkReserved,
+                        shortToken(token));
+            }
         }
     }
 
@@ -253,27 +288,34 @@ public abstract class AbstractCraftingBuildingModuleMixin {
             ICitizenData citizenData,
             CallbackInfo ci
     ) {
+        boolean diagnosticsEnabled = LearnByAnalogyMod.LOGGER.isDebugEnabled();
         String token = storage == null ? "null" : String.valueOf(storage.getToken());
         Optional<DynamicRecipeRecord> recordOptional = findDynamicRecord(storage);
         boolean dynamicTemporary = isDynamicTemporaryStorage(storage);
 
-        improveGuardLog("target=AbstractCraftingBuildingModule#improveRecipe token={} record={} marker={} craftCounter={}",
-                DynamicRecipeSavedData.shortToken(token),
-                recordOptional.isPresent() ? "hit" : "miss",
-                dynamicTemporary,
-                craftCounter);
+        if (diagnosticsEnabled) {
+            improveGuardLog("target=AbstractCraftingBuildingModule#improveRecipe token={} record={} marker={} craftCounter={}",
+                    DynamicRecipeSavedData.shortToken(token),
+                    recordOptional.isPresent() ? "hit" : "miss",
+                    dynamicTemporary,
+                    craftCounter);
+        }
 
         if (dynamicTemporary) {
             removeDynamicTemporaryStorage(storage);
-            improveGuardLog("target=AbstractCraftingBuildingModule#improveRecipe token={} skipped=true recordKey={} reason=learnbyanalogy dynamic temporary storage",
-                    DynamicRecipeSavedData.shortToken(token),
-                    recordOptional.map(DynamicRecipeRecord::key).orElse("missing"));
+            if (diagnosticsEnabled) {
+                improveGuardLog("target=AbstractCraftingBuildingModule#improveRecipe token={} skipped=true recordKey={} reason=learnbyanalogy dynamic temporary storage",
+                        DynamicRecipeSavedData.shortToken(token),
+                        recordOptional.map(DynamicRecipeRecord::key).orElse("missing"));
+            }
             ci.cancel();
             return;
         }
 
-        improveGuardLog("target=AbstractCraftingBuildingModule#improveRecipe token={} skipped=false fallback original reason=storage not marked as learnbyanalogy dynamic temporary",
-                DynamicRecipeSavedData.shortToken(token));
+        if (diagnosticsEnabled) {
+            improveGuardLog("target=AbstractCraftingBuildingModule#improveRecipe token={} skipped=false fallback original reason=storage not marked as learnbyanalogy dynamic temporary",
+                    DynamicRecipeSavedData.shortToken(token));
+        }
     }
 
     private Set<IItemHandler> collectAssignedCitizenInventories() {
@@ -284,24 +326,35 @@ public abstract class AbstractCraftingBuildingModuleMixin {
         return citizenInventories;
     }
 
-    private Map<ItemStorage, Integer> createReservedMap(boolean checkReserved, IToken<?> token) {
+    private Map<ItemStorage, Integer> createReservedMap(boolean checkReserved, IToken<?> token, boolean diagnosticsEnabled) {
         if (!checkReserved) {
-            runtimeLog(false, "checkReserved=false token={} reservedMap=empty reason=original non-reserved semantics",
-                    shortToken(token));
+            if (diagnosticsEnabled) {
+                runtimeLog(false, "checkReserved=false token={} reservedMap=empty reason=original non-reserved semantics",
+                        shortToken(token));
+            }
             return Collections.emptyMap();
         }
 
         try {
             Map<ItemStorage, Integer> reservedMap = ((IHasRequiredItemsModule) (Object) this).reservedStacks();
-            runtimeLog(true, "checkReserved=true token={} reservedMap=reused source=IHasRequiredItemsModule#reservedStacks size={}",
-                    shortToken(token),
-                    reservedMap.size());
+            if (diagnosticsEnabled) {
+                runtimeLog(true, "checkReserved=true token={} reservedMap=reused source=IHasRequiredItemsModule#reservedStacks size={}",
+                        shortToken(token),
+                        reservedMap.size());
+            }
             return reservedMap;
         } catch (RuntimeException exception) {
-            runtimeLog(true, "checkReserved=true token={} returned=fallback original reason=reservedStacks unavailable type={} message={}",
-                    shortToken(token),
-                    exception.getClass().getName(),
-                    exception.getMessage());
+            if (RESERVED_STACKS_WARNING_LOGGED.compareAndSet(false, true)) {
+                LearnByAnalogyMod.LOGGER.warn(RESERVED_RUNTIME_LOG_PREFIX + " reservedStacks unavailable type={} message={}",
+                        exception.getClass().getName(),
+                        exception.getMessage());
+            }
+            if (diagnosticsEnabled) {
+                runtimeLog(true, "checkReserved=true token={} returned=fallback original reason=reservedStacks unavailable type={} message={}",
+                        shortToken(token),
+                        exception.getClass().getName(),
+                        exception.getMessage());
+            }
             return null;
         }
     }
@@ -414,10 +467,10 @@ public abstract class AbstractCraftingBuildingModuleMixin {
     }
 
     private static void runtimeLog(boolean checkReserved, String message, Object... arguments) {
-        LearnByAnalogyMod.LOGGER.info((checkReserved ? RESERVED_RUNTIME_LOG_PREFIX : RUNTIME_LOG_PREFIX) + " " + message, arguments);
+        LearnByAnalogyMod.LOGGER.debug((checkReserved ? RESERVED_RUNTIME_LOG_PREFIX : RUNTIME_LOG_PREFIX) + " " + message, arguments);
     }
 
     private static void improveGuardLog(String message, Object... arguments) {
-        LearnByAnalogyMod.LOGGER.info(IMPROVE_GUARD_LOG_PREFIX + " " + message, arguments);
+        LearnByAnalogyMod.LOGGER.debug(IMPROVE_GUARD_LOG_PREFIX + " " + message, arguments);
     }
 }

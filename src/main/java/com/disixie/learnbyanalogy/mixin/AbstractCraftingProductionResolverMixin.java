@@ -57,16 +57,16 @@ public abstract class AbstractCraftingProductionResolverMixin {
             IRecipeStorage recipe,
             CallbackInfoReturnable<List<IToken<?>>> cir
     ) {
-        String originalInputsSummary = summarizeInputs(recipe.getCleanedInput());
+        boolean diagnosticsEnabled = LearnByAnalogyMod.LOGGER.isDebugEnabled();
         String tokenString = String.valueOf(recipe.getToken());
         if (!(building.getColony().getWorld() instanceof ServerLevel level)) {
-            fallback(tokenString, recipe, originalInputsSummary, "building world is not ServerLevel");
+            fallback(diagnosticsEnabled, tokenString, recipe, "building world is not ServerLevel");
             return;
         }
 
         ICraftingBuildingModule module = building.getCraftingModuleForRecipe(recipe.getToken());
         if (module == null) {
-            fallback(tokenString, recipe, originalInputsSummary, "crafting module lookup by token failed");
+            fallback(diagnosticsEnabled, tokenString, recipe, "crafting module lookup by token failed");
             return;
         }
         IBuildingModule buildingModule = (IBuildingModule) module;
@@ -103,63 +103,71 @@ public abstract class AbstractCraftingProductionResolverMixin {
         }
 
         if (recordOptional.isEmpty()) {
-            recordLookupLog("recipeId=unknown token={} result=miss reason={} lookupMode={} moduleKey={} moduleRuntimeId={}",
-                    DynamicRecipeSavedData.shortToken(tokenString),
-                    missReason,
-                    lookupMode,
-                    moduleKey,
-                    moduleRuntimeId);
+            if (diagnosticsEnabled) {
+                recordLookupLog("recipeId=unknown token={} result=miss reason={} lookupMode={} moduleKey={} moduleRuntimeId={}",
+                        DynamicRecipeSavedData.shortToken(tokenString),
+                        missReason,
+                        lookupMode,
+                        moduleKey,
+                        moduleRuntimeId);
+            }
             return;
         }
 
         DynamicRecipeRecord record = recordOptional.get();
-        recordLookupLog("recipeId={} token={} result=hit reason={} lookupMode={} moduleKey={} moduleRuntimeId={}",
-                record.originalRecipeId(),
-                DynamicRecipeSavedData.shortToken(tokenString),
-                lookupMode.equals("exact") ? "exact key" : "stable context fallback",
-                lookupMode,
-                moduleKey,
-                moduleRuntimeId);
-        log("target={} token={} output={} record=hit lookupMode={} storedModuleRuntimeId={} recordKey={} recipeId={}",
-                TARGET_METHOD,
-                DynamicRecipeSavedData.shortToken(tokenString),
-                itemId(recipe.getPrimaryOutput()),
-                lookupMode,
-                record.moduleRuntimeId(),
-                record.key(),
-                record.originalRecipeId());
+        if (diagnosticsEnabled) {
+            recordLookupLog("recipeId={} token={} result=hit reason={} lookupMode={} moduleKey={} moduleRuntimeId={}",
+                    record.originalRecipeId(),
+                    DynamicRecipeSavedData.shortToken(tokenString),
+                    lookupMode.equals("exact") ? "exact key" : "stable context fallback",
+                    lookupMode,
+                    moduleKey,
+                    moduleRuntimeId);
+            log("target={} token={} output={} record=hit lookupMode={} storedModuleRuntimeId={} recordKey={} recipeId={}",
+                    TARGET_METHOD,
+                    DynamicRecipeSavedData.shortToken(tokenString),
+                    itemId(recipe.getPrimaryOutput()),
+                    lookupMode,
+                    record.moduleRuntimeId(),
+                    record.key(),
+                    record.originalRecipeId());
+        }
 
         if (!recordMatchesOutput(record, recipe)) {
-            fallback(tokenString, recipe, originalInputsSummary, "record output mismatch");
+            fallback(diagnosticsEnabled, tokenString, recipe, "record output mismatch");
             return;
         }
 
         DynamicMaterialRequestPlanner.PlanResult plan = DynamicMaterialRequestPlanner.plan(building, record);
         if (!plan.success()) {
-        log("target={} token={} output={} record=hit lookupMode={} originalInputs={} replacementInputs=[] candidateSelection=fallback_original createdRequestCount=0 fallbackReason={}",
-                    TARGET_METHOD,
-                    DynamicRecipeSavedData.shortToken(tokenString),
-                    itemId(recipe.getPrimaryOutput()),
-                    lookupMode,
-                    originalInputsSummary,
-                    plan.message());
+            if (diagnosticsEnabled) {
+                log("target={} token={} output={} record=hit lookupMode={} originalInputs={} replacementInputs=[] candidateSelection=fallback_original createdRequestCount=0 fallbackReason={}",
+                        TARGET_METHOD,
+                        DynamicRecipeSavedData.shortToken(tokenString),
+                        itemId(recipe.getPrimaryOutput()),
+                        lookupMode,
+                        summarizeInputs(recipe.getCleanedInput()),
+                        plan.message());
+            }
             return;
         }
 
         List<IToken<?>> requests = createRequestsFromInputs(requestManager, count, minCount, recipe, plan.inputs());
-        log("target={} token={} output={} record=hit lookupMode={} originalInputs={} dynamicGroupCount={} replacementInputs={} candidateSelection={} warehouseLookup={} selected={} createdRequestCount={} fallbackReason=none plannerMessage={}",
-                TARGET_METHOD,
-                DynamicRecipeSavedData.shortToken(tokenString),
-                itemId(recipe.getPrimaryOutput()),
-                lookupMode,
-                originalInputsSummary,
-                record.ingredientGroups().size(),
-                summarizeInputs(plan.inputs()),
-                plan.selectionMode(),
-                plan.warehouseLookup(),
-                plan.selectionSummary(),
-                requests.size(),
-                plan.message());
+        if (diagnosticsEnabled) {
+            log("target={} token={} output={} record=hit lookupMode={} originalInputs={} dynamicGroupCount={} replacementInputs={} candidateSelection={} warehouseLookup={} selected={} createdRequestCount={} fallbackReason=none plannerMessage={}",
+                    TARGET_METHOD,
+                    DynamicRecipeSavedData.shortToken(tokenString),
+                    itemId(recipe.getPrimaryOutput()),
+                    lookupMode,
+                    summarizeInputs(recipe.getCleanedInput()),
+                    record.ingredientGroups().size(),
+                    summarizeInputs(plan.inputs()),
+                    plan.selectionMode(),
+                    plan.warehouseLookup(),
+                    plan.selectionSummary(),
+                    requests.size(),
+                    plan.message());
+        }
         cir.setReturnValue(requests);
     }
 
@@ -227,13 +235,15 @@ public abstract class AbstractCraftingProductionResolverMixin {
                 && storage.getPrimaryOutput().getCount() == record.primaryOutputCount();
     }
 
-    private static void fallback(String tokenString, IRecipeStorage recipe, String originalInputsSummary, String reason) {
-        log("target={} token={} output={} record=miss lookupMode=none originalInputs={} replacementInputs=[] candidateSelection=fallback_original createdRequestCount=0 fallbackReason={}",
-                TARGET_METHOD,
-                DynamicRecipeSavedData.shortToken(tokenString),
-                itemId(recipe.getPrimaryOutput()),
-                originalInputsSummary,
-                reason);
+    private static void fallback(boolean diagnosticsEnabled, String tokenString, IRecipeStorage recipe, String reason) {
+        if (diagnosticsEnabled) {
+            log("target={} token={} output={} record=miss lookupMode=none originalInputs={} replacementInputs=[] candidateSelection=fallback_original createdRequestCount=0 fallbackReason={}",
+                    TARGET_METHOD,
+                    DynamicRecipeSavedData.shortToken(tokenString),
+                    itemId(recipe.getPrimaryOutput()),
+                    summarizeInputs(recipe.getCleanedInput()),
+                    reason);
+        }
     }
 
     private static ResourceLocation itemId(ItemStack stack) {
@@ -247,10 +257,10 @@ public abstract class AbstractCraftingProductionResolverMixin {
     }
 
     private static void log(String message, Object... arguments) {
-        LearnByAnalogyMod.LOGGER.info(LOG_PREFIX + " " + message, arguments);
+        LearnByAnalogyMod.LOGGER.debug(LOG_PREFIX + " " + message, arguments);
     }
 
     private static void recordLookupLog(String message, Object... arguments) {
-        LearnByAnalogyMod.LOGGER.info(RECORD_LOOKUP_LOG_PREFIX + " " + message, arguments);
+        LearnByAnalogyMod.LOGGER.debug(RECORD_LOOKUP_LOG_PREFIX + " " + message, arguments);
     }
 }

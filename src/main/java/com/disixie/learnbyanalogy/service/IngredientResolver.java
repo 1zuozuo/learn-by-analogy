@@ -11,6 +11,7 @@ import com.minecolonies.api.util.InventoryUtils;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.Item;
@@ -21,6 +22,9 @@ import net.minecraftforge.registries.ForgeRegistries;
 
 public final class IngredientResolver {
     private static final String LOG_PREFIX = "[LearnByAnalogy][Resolver]";
+    private static final AtomicBoolean BUILDING_INVENTORY_WARNING_LOGGED = new AtomicBoolean();
+    private static final AtomicBoolean HANDLER_INVENTORY_WARNING_LOGGED = new AtomicBoolean();
+    private static final AtomicBoolean MISSING_ITEM_WARNING_LOGGED = new AtomicBoolean();
 
     private IngredientResolver() {
     }
@@ -31,21 +35,27 @@ public final class IngredientResolver {
             ICraftingBuildingModule module,
             DynamicRecipeRecord record
     ) {
-        log("start recipeId={} recordKey={} dimension={} buildingPos={} moduleKey={}",
-                record.originalRecipeId(),
-                record.key(),
-                level.dimension().location(),
-                record.buildingPos(),
-                record.moduleKey());
+        boolean diagnosticsEnabled = LearnByAnalogyMod.LOGGER.isDebugEnabled();
+        if (diagnosticsEnabled) {
+            log("start recipeId={} recordKey={} dimension={} buildingPos={} moduleKey={}",
+                    record.originalRecipeId(),
+                    record.key(),
+                    level.dimension().location(),
+                    record.buildingPos(),
+                    record.moduleKey());
+        }
 
         InventorySnapshot snapshot = collectInventorySnapshot(building);
         AvailableItemCounter available = snapshot.availableItems();
-        String initialAvailableSummary = available.summary();
-        log("inventory recipeId={} recordKey={} sources={} counts={}",
-                record.originalRecipeId(),
-                record.key(),
-                snapshot.sourceSummary(),
-                initialAvailableSummary);
+        String initialAvailableSummary = "";
+        if (diagnosticsEnabled) {
+            initialAvailableSummary = available.summary();
+            log("inventory recipeId={} recordKey={} sources={} counts={}",
+                    record.originalRecipeId(),
+                    record.key(),
+                    snapshot.sourceSummary(),
+                    initialAvailableSummary);
+        }
 
         List<ResolvedIngredient> resolved = new ArrayList<>();
         List<Integer> missingGroups = new ArrayList<>();
@@ -56,9 +66,11 @@ public final class IngredientResolver {
                 .toList();
         groups = MineColoniesIgnoredIngredientFilter.filterGroups(record.originalRecipeId(), groups);
         if (groups.isEmpty()) {
-            log("final recipeId={} recordKey={} success=false resolvedCount=0 missingGroups=[] concreteInputCount=0 reason=all dynamic ingredient groups were ignored",
-                    record.originalRecipeId(),
-                    record.key());
+            if (diagnosticsEnabled) {
+                log("final recipeId={} recordKey={} success=false resolvedCount=0 missingGroups=[] concreteInputCount=0 reason=all dynamic ingredient groups were ignored",
+                        record.originalRecipeId(),
+                        record.key());
+            }
             return new ResolveResult(
                     false,
                     record.key(),
@@ -72,31 +84,37 @@ public final class IngredientResolver {
         }
 
         for (DynamicIngredientGroup group : groups) {
-            log("group recipeId={} recordKey={} slotIndex={} requiredCount={} candidateCount={}",
-                    record.originalRecipeId(),
-                    record.key(),
-                    group.slotIndex(),
-                    group.requiredCount(),
-                    group.candidates().size());
+            if (diagnosticsEnabled) {
+                log("group recipeId={} recordKey={} slotIndex={} requiredCount={} candidateCount={}",
+                        record.originalRecipeId(),
+                        record.key(),
+                        group.slotIndex(),
+                        group.requiredCount(),
+                        group.candidates().size());
+            }
 
             DynamicIngredientCandidate selected = selectCandidate(group, available);
             if (selected == null) {
                 missingGroups.add(group.slotIndex());
-                log("missing group recipeId={} recordKey={} slotIndex={} reason=no candidate with enough local available count",
-                        record.originalRecipeId(),
-                        record.key(),
-                        group.slotIndex());
+                if (diagnosticsEnabled) {
+                    log("missing group recipeId={} recordKey={} slotIndex={} reason=no candidate with enough local available count",
+                            record.originalRecipeId(),
+                            record.key(),
+                            group.slotIndex());
+                }
                 continue;
             }
 
             int requiredCount = Math.max(1, group.requiredCount());
             if (!available.tryConsume(selected.itemId(), requiredCount)) {
                 missingGroups.add(group.slotIndex());
-                log("missing group recipeId={} recordKey={} slotIndex={} selected={} reason=local decrement failed",
-                        record.originalRecipeId(),
-                        record.key(),
-                        group.slotIndex(),
-                        selected.itemId());
+                if (diagnosticsEnabled) {
+                    log("missing group recipeId={} recordKey={} slotIndex={} selected={} reason=local decrement failed",
+                            record.originalRecipeId(),
+                            record.key(),
+                            group.slotIndex(),
+                            selected.itemId());
+                }
                 continue;
             }
 
@@ -114,27 +132,32 @@ public final class IngredientResolver {
                 concreteInputs.add(input);
             }
 
-            log("selected recipeId={} recordKey={} slotIndex={} item={} requiredCount={} remainingCount={}",
-                    record.originalRecipeId(),
-                    record.key(),
-                    group.slotIndex(),
-                    selected.itemId(),
-                    requiredCount,
-                    available.count(selected.itemId()));
+            if (diagnosticsEnabled) {
+                log("selected recipeId={} recordKey={} slotIndex={} item={} requiredCount={} remainingCount={}",
+                        record.originalRecipeId(),
+                        record.key(),
+                        group.slotIndex(),
+                        selected.itemId(),
+                        requiredCount,
+                        available.count(selected.itemId()));
+            }
         }
 
         boolean success = missingGroups.isEmpty() && resolved.size() == groups.size();
-        String debugMessage = success
-                ? "resolved " + resolved.size() + " ingredient groups"
-                : "missing groups " + missingGroups;
-        log("final recipeId={} recordKey={} success={} resolvedCount={} missingGroups={} concreteInputCount={} remainingCounts={}",
-                record.originalRecipeId(),
-                record.key(),
-                success,
-                resolved.size(),
-                missingGroups,
-                concreteInputs.size(),
-                available.summary());
+        String debugMessage = "";
+        if (diagnosticsEnabled) {
+            debugMessage = success
+                    ? "resolved " + resolved.size() + " ingredient groups"
+                    : "missing groups " + missingGroups;
+            log("final recipeId={} recordKey={} success={} resolvedCount={} missingGroups={} concreteInputCount={} remainingCounts={}",
+                    record.originalRecipeId(),
+                    record.key(),
+                    success,
+                    resolved.size(),
+                    missingGroups,
+                    concreteInputs.size(),
+                    available.summary());
+        }
 
         return new ResolveResult(
                 success,
@@ -165,10 +188,12 @@ public final class IngredientResolver {
             buildingStacks.addAll(InventoryUtils.getBuildingInventory(building));
             buildingStacks.forEach(counter::addStack);
         } catch (RuntimeException exception) {
-            log("inventory building read failed buildingPos={} type={} message={}",
-                    building == null ? "null" : building.getID(),
-                    exception.getClass().getName(),
-                    exception.getMessage());
+            if (BUILDING_INVENTORY_WARNING_LOGGED.compareAndSet(false, true)) {
+                LearnByAnalogyMod.LOGGER.warn(LOG_PREFIX + " inventory building read failed buildingPos={} type={} message={}",
+                        building == null ? "null" : building.getID(),
+                        exception.getClass().getName(),
+                        exception.getMessage());
+            }
         }
 
         try {
@@ -178,10 +203,12 @@ public final class IngredientResolver {
                 stacks.forEach(counter::addStack);
             }
         } catch (RuntimeException exception) {
-            log("inventory handler read failed buildingPos={} type={} message={}",
-                    building == null ? "null" : building.getID(),
-                    exception.getClass().getName(),
-                    exception.getMessage());
+            if (HANDLER_INVENTORY_WARNING_LOGGED.compareAndSet(false, true)) {
+                LearnByAnalogyMod.LOGGER.warn(LOG_PREFIX + " inventory handler read failed buildingPos={} type={} message={}",
+                        building == null ? "null" : building.getID(),
+                        exception.getClass().getName(),
+                        exception.getMessage());
+            }
         }
 
         return InventorySnapshot.of(counter, buildingStacks, handlerStacks);
@@ -190,7 +217,9 @@ public final class IngredientResolver {
     private static ItemStorage createItemStorage(ResourceLocation itemId, int count) {
         Item item = ForgeRegistries.ITEMS.getValue(itemId);
         if (item == null || item == Items.AIR) {
-            log("item storage skipped itemId={} reason=missing or air", itemId);
+            if (MISSING_ITEM_WARNING_LOGGED.compareAndSet(false, true)) {
+                LearnByAnalogyMod.LOGGER.warn(LOG_PREFIX + " item storage skipped itemId={} reason=missing or air", itemId);
+            }
             return null;
         }
 
@@ -199,7 +228,7 @@ public final class IngredientResolver {
     }
 
     private static void log(String message, Object... arguments) {
-        LearnByAnalogyMod.LOGGER.info(LOG_PREFIX + " " + message, arguments);
+        LearnByAnalogyMod.LOGGER.debug(LOG_PREFIX + " " + message, arguments);
     }
 
     public enum FailureReason {
