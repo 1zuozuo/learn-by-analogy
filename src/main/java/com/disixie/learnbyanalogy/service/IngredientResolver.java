@@ -23,7 +23,6 @@ import net.minecraftforge.registries.ForgeRegistries;
 
 public final class IngredientResolver {
     private static final String LOG_PREFIX = "[LearnByAnalogy][Resolver]";
-    private static final AtomicBoolean BUILDING_INVENTORY_WARNING_LOGGED = new AtomicBoolean();
     private static final AtomicBoolean HANDLER_INVENTORY_WARNING_LOGGED = new AtomicBoolean();
     private static final AtomicBoolean MISSING_ITEM_WARNING_LOGGED = new AtomicBoolean();
 
@@ -192,22 +191,11 @@ public final class IngredientResolver {
 
     public static InventorySnapshot captureInventorySnapshot(IBuilding building) {
         AvailableItemCounter counter = new AvailableItemCounter();
-        List<ItemStack> buildingStacks = new ArrayList<>();
         List<ItemStack> handlerStacks = new ArrayList<>();
 
         try {
-            buildingStacks.addAll(InventoryUtils.getBuildingInventory(building));
-            buildingStacks.forEach(counter::addStack);
-        } catch (RuntimeException exception) {
-            if (BUILDING_INVENTORY_WARNING_LOGGED.compareAndSet(false, true)) {
-                LearnByAnalogyMod.LOGGER.warn(LOG_PREFIX + " inventory building read failed buildingPos={} type={} message={}",
-                        building == null ? "null" : building.getID(),
-                        exception.getClass().getName(),
-                        exception.getMessage());
-            }
-        }
-
-        try {
+            // The hut's combined handler already contains every building rack handler.
+            // Do not add InventoryUtils.getBuildingInventory here or rack slots are double-counted.
             for (IItemHandler handler : building.getHandlers()) {
                 List<ItemStack> stacks = InventoryUtils.getItemHandlerAsList(handler);
                 handlerStacks.addAll(stacks);
@@ -222,7 +210,7 @@ public final class IngredientResolver {
             }
         }
 
-        return InventorySnapshot.of(counter, buildingStacks, handlerStacks);
+        return InventorySnapshot.of(counter, List.of(), handlerStacks);
     }
 
     private static ItemStorage createItemStorage(ResourceLocation itemId, int count) {

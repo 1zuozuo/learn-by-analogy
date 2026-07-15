@@ -27,8 +27,26 @@ public final class AvailableItemCounter {
         counts.merge(itemId, stack.getCount(), Integer::sum);
     }
 
+    public void addCapped(ResourceLocation itemId, int amount, int cap) {
+        if (itemId == null || amount <= 0 || cap <= 0) {
+            return;
+        }
+
+        int current = count(itemId);
+        if (current >= cap) {
+            return;
+        }
+
+        int remaining = cap - current;
+        counts.put(itemId, current + Math.min(amount, remaining));
+    }
+
     public int count(ResourceLocation itemId) {
         return counts.getOrDefault(itemId, 0);
+    }
+
+    public boolean countAtLeast(ResourceLocation itemId, int required) {
+        return count(itemId) >= Math.max(1, required);
     }
 
     public boolean tryConsume(ResourceLocation itemId, int amount) {

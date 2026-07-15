@@ -8,6 +8,8 @@ import com.minecolonies.api.colony.IColony;
 import com.minecolonies.api.colony.buildings.modules.IBuildingModule;
 import com.minecolonies.api.colony.buildings.modules.ICraftingBuildingModule;
 import com.minecolonies.api.colony.requestsystem.manager.IRequestManager;
+import com.minecolonies.api.colony.requestsystem.requestable.Stack;
+import com.minecolonies.api.colony.requestsystem.requester.IRequester;
 import com.minecolonies.api.colony.requestsystem.token.IToken;
 import com.minecolonies.api.crafting.IRecipeStorage;
 import com.minecolonies.api.crafting.ItemStorage;
@@ -22,7 +24,6 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.registries.ForgeRegistries;
 import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
@@ -33,15 +34,6 @@ public abstract class AbstractCraftingProductionResolverMixin {
     private static final String RECORD_LOOKUP_LOG_PREFIX = "[LearnByAnalogy][RecordLookup]";
     private static final String TARGET_METHOD =
             "AbstractCraftingProductionResolver#createRequestsForRecipe";
-
-    @Shadow
-    protected abstract IToken<?> createNewRequestForStack(
-            IRequestManager requestManager,
-            ItemStack stack,
-            int count,
-            int minCount,
-            boolean important
-    );
 
     @Inject(
             method = "createRequestsForRecipe(Lcom/minecolonies/api/colony/requestsystem/manager/IRequestManager;Lcom/minecolonies/core/colony/buildings/AbstractBuilding;IILcom/minecolonies/api/crafting/IRecipeStorage;)Ljava/util/List;",
@@ -187,18 +179,20 @@ public abstract class AbstractCraftingProductionResolverMixin {
             ItemStack remaining = input.getItemStack().getCraftingRemainingItem();
             if (!recipe.getSecondaryOutputs().isEmpty()
                     && ItemStackUtils.compareItemStackListIgnoreStackSize(recipe.getSecondaryOutputs(), stack, false, true)) {
-                requests.add(createNewRequestForStack(requestManager, stack, input.getAmount(), input.getAmount(), false));
+                requests.add(createDynamicNetRequestForStack(
+                        requestManager, stack, input.getAmount(), input.getAmount(), false));
             } else if (!recipe.getCraftingTools().isEmpty()
                     && ItemStackUtils.compareItemStackListIgnoreStackSize(recipe.getCraftingTools(), stack, false, true)) {
                 int toolCount = stack.isDamageableItem()
                         ? (int) Math.ceil((double) count / (double) input.getRemainingDurablityValue())
                         : input.getAmount();
-                requests.add(createNewRequestForStack(requestManager, stack, toolCount, toolCount, false));
+                requests.add(createDynamicNetRequestForStack(requestManager, stack, toolCount, toolCount, false));
             } else if (!ItemStackUtils.isEmpty(remaining)
                     && ItemStackUtils.compareItemStacksIgnoreStackSize(remaining, stack, false, true)) {
-                requests.add(createNewRequestForStack(requestManager, stack, input.getAmount(), input.getAmount(), false));
+                requests.add(createDynamicNetRequestForStack(
+                        requestManager, stack, input.getAmount(), input.getAmount(), false));
             } else {
-                requests.add(createNewRequestForStack(
+                requests.add(createDynamicNetRequestForStack(
                         requestManager,
                         stack,
                         input.getAmount() * count,
@@ -208,6 +202,17 @@ public abstract class AbstractCraftingProductionResolverMixin {
             }
         }
         return requests;
+    }
+
+    private IToken<?> createDynamicNetRequestForStack(
+            IRequestManager requestManager,
+            ItemStack stack,
+            int count,
+            int minCount,
+            boolean matchDamage
+    ) {
+        Stack requestable = new Stack(stack, matchDamage, true, ItemStack.EMPTY, count, minCount, false);
+        return requestManager.createRequest((IRequester) (Object) this, requestable);
     }
 
     private static boolean recordMatchesOutput(DynamicRecipeRecord record, IRecipeStorage storage) {
