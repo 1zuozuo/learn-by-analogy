@@ -11,6 +11,7 @@ import com.minecolonies.api.util.InventoryUtils;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.atomic.AtomicBoolean;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
@@ -35,6 +36,17 @@ public final class IngredientResolver {
             ICraftingBuildingModule module,
             DynamicRecipeRecord record
     ) {
+        return resolve(level, building, module, record, captureInventorySnapshot(building));
+    }
+
+    public static ResolveResult resolve(
+            ServerLevel level,
+            IBuilding building,
+            ICraftingBuildingModule module,
+            DynamicRecipeRecord record,
+            InventorySnapshot snapshot
+    ) {
+        Objects.requireNonNull(snapshot, "snapshot");
         boolean diagnosticsEnabled = LearnByAnalogyMod.LOGGER.isDebugEnabled();
         if (diagnosticsEnabled) {
             log("start recipeId={} recordKey={} dimension={} buildingPos={} moduleKey={}",
@@ -45,8 +57,7 @@ public final class IngredientResolver {
                     record.moduleKey());
         }
 
-        InventorySnapshot snapshot = collectInventorySnapshot(building);
-        AvailableItemCounter available = snapshot.availableItems();
+        AvailableItemCounter available = snapshot.copyAvailableItems();
         String initialAvailableSummary = "";
         if (diagnosticsEnabled) {
             initialAvailableSummary = available.summary();
@@ -179,7 +190,7 @@ public final class IngredientResolver {
                 .orElse(null);
     }
 
-    private static InventorySnapshot collectInventorySnapshot(IBuilding building) {
+    public static InventorySnapshot captureInventorySnapshot(IBuilding building) {
         AvailableItemCounter counter = new AvailableItemCounter();
         List<ItemStack> buildingStacks = new ArrayList<>();
         List<ItemStack> handlerStacks = new ArrayList<>();

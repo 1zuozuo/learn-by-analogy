@@ -4,9 +4,11 @@ import com.disixie.learnbyanalogy.LearnByAnalogyMod;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
@@ -29,6 +31,7 @@ public class DynamicRecipeSavedData extends SavedData {
     private final Map<ExactRecordKey, Integer> exactRecordIndexes = new HashMap<>();
     private final Map<StableRecordKey, Integer> stableRecordIndexes = new HashMap<>();
     private final Map<ModuleScopeKey, List<Integer>> moduleScopeIndexes = new HashMap<>();
+    private final Set<StableModuleScopeKey> stableModuleScopes = new HashSet<>();
 
     public static DynamicRecipeSavedData get(ServerLevel level) {
         ServerLevel storageLevel = level.getServer().overworld();
@@ -167,6 +170,27 @@ public class DynamicRecipeSavedData extends SavedData {
         return List.copyOf(scopedRecords);
     }
 
+    public boolean hasRecordsForModuleContext(
+            ResourceLocation dimensionId,
+            int colonyId,
+            BlockPos buildingPos,
+            int moduleRuntimeId,
+            String moduleKey
+    ) {
+        return moduleScopeIndexes.containsKey(new ModuleScopeKey(
+                dimensionId,
+                colonyId,
+                buildingPos.asLong(),
+                moduleRuntimeId,
+                moduleKey
+        )) || stableModuleScopes.contains(new StableModuleScopeKey(
+                dimensionId,
+                colonyId,
+                buildingPos.asLong(),
+                moduleKey
+        ));
+    }
+
     public List<DynamicRecipeRecord> listAll() {
         return Collections.unmodifiableList(records);
     }
@@ -207,6 +231,7 @@ public class DynamicRecipeSavedData extends SavedData {
         exactRecordIndexes.clear();
         stableRecordIndexes.clear();
         moduleScopeIndexes.clear();
+        stableModuleScopes.clear();
         for (int index = 0; index < records.size(); index++) {
             indexRecord(records.get(index), index);
         }
@@ -216,6 +241,7 @@ public class DynamicRecipeSavedData extends SavedData {
         exactRecordIndexes.putIfAbsent(ExactRecordKey.from(record), index);
         stableRecordIndexes.putIfAbsent(StableRecordKey.from(record), index);
         moduleScopeIndexes.computeIfAbsent(ModuleScopeKey.from(record), ignored -> new ArrayList<>()).add(index);
+        stableModuleScopes.add(StableModuleScopeKey.from(record));
     }
 
     private static void logRecord(String action, String key, DynamicRecipeRecord record) {
@@ -293,6 +319,22 @@ public class DynamicRecipeSavedData extends SavedData {
                     record.colonyId(),
                     record.buildingPos().asLong(),
                     record.moduleRuntimeId(),
+                    record.moduleKey()
+            );
+        }
+    }
+
+    private record StableModuleScopeKey(
+            ResourceLocation dimensionId,
+            int colonyId,
+            long buildingPos,
+            String moduleKey
+    ) {
+        private static StableModuleScopeKey from(DynamicRecipeRecord record) {
+            return new StableModuleScopeKey(
+                    record.dimensionId(),
+                    record.colonyId(),
+                    record.buildingPos().asLong(),
                     record.moduleKey()
             );
         }

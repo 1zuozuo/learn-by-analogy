@@ -4,6 +4,7 @@ import com.disixie.learnbyanalogy.LearnByAnalogyMod;
 import com.disixie.learnbyanalogy.saved.DynamicRecipeRecord;
 import com.disixie.learnbyanalogy.saved.DynamicRecipeSavedData;
 import com.disixie.learnbyanalogy.service.IngredientResolver;
+import com.disixie.learnbyanalogy.service.InventorySnapshot;
 import com.disixie.learnbyanalogy.service.ResolveResult;
 import com.minecolonies.api.colony.IColony;
 import com.minecolonies.api.colony.ICitizenData;
@@ -103,9 +104,21 @@ public abstract class AbstractCraftingBuildingModuleMixin {
             return;
         }
 
-        Set<IItemHandler> citizenInventories = collectAssignedCitizenInventories();
-        List<IItemHandler> fulfillmentInventories = new ArrayList<>(citizenInventories);
+        if (recipes.isEmpty()) {
+            return;
+        }
         DynamicRecipeSavedData savedData = DynamicRecipeSavedData.get(level);
+        if (!savedData.hasRecordsForModuleContext(
+                level.dimension().location(),
+                colony.getID(),
+                building.getID(),
+                moduleRuntimeId,
+                moduleKey
+        )) {
+            return;
+        }
+        InventorySnapshot inventorySnapshot = null;
+        List<IItemHandler> fulfillmentInventories = null;
 
         for (IToken<?> token : recipes) {
             if (disabledRecipes.contains(token)) {
@@ -192,7 +205,10 @@ public abstract class AbstractCraftingBuildingModuleMixin {
                 continue;
             }
 
-            ResolveResult resolveResult = IngredientResolver.resolve(level, building, module, record);
+            if (inventorySnapshot == null) {
+                inventorySnapshot = IngredientResolver.captureInventorySnapshot(building);
+            }
+            ResolveResult resolveResult = IngredientResolver.resolve(level, building, module, record, inventorySnapshot);
             if (diagnosticsEnabled) {
                 runtimeLog(checkReserved, "checkReserved={} token={} resolver={} recordKey={} concreteInputs={} message={}",
                         checkReserved,
@@ -235,6 +251,11 @@ public abstract class AbstractCraftingBuildingModuleMixin {
             Map<ItemStorage, Integer> reservedMap = createReservedMap(checkReserved, token, diagnosticsEnabled);
             if (reservedMap == null) {
                 return;
+            }
+
+            if (fulfillmentInventories == null) {
+                Set<IItemHandler> citizenInventories = collectAssignedCitizenInventories();
+                fulfillmentInventories = new ArrayList<>(citizenInventories);
             }
 
             boolean canFulfill = temporaryStorage.canFullFillRecipe(
