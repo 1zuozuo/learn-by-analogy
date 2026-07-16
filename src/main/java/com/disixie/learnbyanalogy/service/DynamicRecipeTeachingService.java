@@ -20,42 +20,31 @@ import com.minecolonies.api.crafting.GenericRecipe;
 import com.minecolonies.api.crafting.RecipeStorage;
 import com.minecolonies.core.colony.buildings.modules.AbstractCraftingBuildingModule;
 import net.minecraft.ChatFormatting;
-import net.minecraft.core.BlockPos;
 import net.minecraft.core.NonNullList;
-import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.level.Level;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.CraftingRecipe;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.item.crafting.RecipeType;
-import net.minecraftforge.event.TickEvent;
-import net.minecraftforge.eventbus.api.SubscribeEvent;
-import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.registries.ForgeRegistries;
 
 import java.util.ArrayList;
-import java.util.Iterator;
 import java.util.List;
 import java.util.Optional;
 import java.util.stream.Collectors;
 import net.minecraft.nbt.CompoundTag;
 
-@Mod.EventBusSubscriber(modid = LearnByAnalogyMod.MODID, bus = Mod.EventBusSubscriber.Bus.FORGE)
 public final class DynamicRecipeTeachingService {
     private static final String LOG_PREFIX = "[LearnByAnalogy][Teach]";
     private static final String TEACH_PATH_LOG_PREFIX = "[LearnByAnalogy][TeachPath]";
     private static final String VISIBILITY_LOG_PREFIX = "[LearnByAnalogy][TeachVisibility]";
     private static final String SAVED_DATA_LOG_PREFIX = "[LearnByAnalogy][SavedData]";
     private static final int TOKEN_SUMMARY_LIMIT = 8;
-    private static final int DELAYED_VISIBILITY_TICKS = 20;
-    private static final List<PendingVisibilityCheck> PENDING_VISIBILITY_CHECKS = new ArrayList<>();
 
     private DynamicRecipeTeachingService() {
     }
@@ -65,6 +54,9 @@ public final class DynamicRecipeTeachingService {
                 AnalogyTeachingEntryService.validateOpenMenuContext(player, menu.containerId);
         if (!context.valid()) {
             fail(player, recipeId, context.reason(), "release-boundary menu context validation failed");
+            return;
+        }
+        if (TeachRequestStateService.shouldSuppress(player, context, recipeId)) {
             return;
         }
         teachPathLog("source=server_teach recipeId={} containerId={} moduleKey={} moduleRuntimeId={}",
@@ -204,7 +196,8 @@ public final class DynamicRecipeTeachingService {
                     token,
                     immediateAfterCount,
                     containsNewToken || holdsRecipe);
-            scheduleDelayedVisibilityCheck(
+            TeachRequestStateService.scheduleVisibility(
+                    player.server,
                     level.dimension().location(),
                     building.getID(),
                     colony.getID(),
@@ -477,112 +470,6 @@ public final class DynamicRecipeTeachingService {
         LearnByAnalogyMod.LOGGER.info("[LearnByAnalogy][ReleaseBoundary] " + message, arguments);
     }
 
-    private static void scheduleDelayedVisibilityCheck(
-            ResourceLocation dimensionId,
-            BlockPos buildingPos,
-            int colonyId,
-            int moduleRuntimeId,
-            String moduleKey,
-            ResourceLocation recipeId,
-            IToken<?> token,
-            int immediateAfterCount
-    ) {
-        PENDING_VISIBILITY_CHECKS.add(new PendingVisibilityCheck(
-                dimensionId,
-                buildingPos,
-                colonyId,
-                moduleRuntimeId,
-                moduleKey,
-                recipeId,
-                token,
-                immediateAfterCount,
-                DELAYED_VISIBILITY_TICKS
-        ));
-    }
-
-    @SubscribeEvent
-    public static void onServerTick(TickEvent.ServerTickEvent event) {
-        if (event.phase != TickEvent.Phase.END || PENDING_VISIBILITY_CHECKS.isEmpty()) {
-            return;
-        }
-
-        Iterator<PendingVisibilityCheck> iterator = PENDING_VISIBILITY_CHECKS.iterator();
-        while (iterator.hasNext()) {
-            PendingVisibilityCheck check = iterator.next();
-            check.remainingTicks--;
-            if (check.remainingTicks > 0) {
-                continue;
-            }
-
-            iterator.remove();
-            runDelayedVisibilityCheck(event, check);
-        }
-    }
-
-    private static void runDelayedVisibilityCheck(TickEvent.ServerTickEvent event, PendingVisibilityCheck check) {
-        try {
-            ResourceKey<Level> dimensionKey = ResourceKey.create(Registries.DIMENSION, check.dimensionId());
-            ServerLevel level = event.getServer().getLevel(dimensionKey);
-            if (level == null) {
-                visibilityLog("delayed recipeId={} token={} dimensionId={} result=level missing publicApiUnavailable=false",
-                        check.recipeId(),
-                        check.token(),
-                        check.dimensionId());
-                return;
-            }
-
-            IBuilding building = MineColoniesIntegration.resolveBuildingFromClick(level, check.buildingPos());
-            if (building == null) {
-                visibilityLog("delayed recipeId={} token={} buildingPos={} result=building missing publicApiUnavailable=false",
-                        check.recipeId(),
-                        check.token(),
-                        check.buildingPos());
-                return;
-            }
-
-            IColony colony = MineColoniesIntegration.getColonyFromBuilding(building);
-            if (colony == null || colony.getID() != check.colonyId()) {
-                visibilityLog("delayed recipeId={} token={} expectedColonyId={} result=colony mismatch publicApiUnavailable=false",
-                        check.recipeId(),
-                        check.token(),
-                        check.colonyId());
-                return;
-            }
-
-            ICraftingBuildingModule module = MineColoniesIntegration.findCraftingModule(
-                    building,
-                    check.moduleRuntimeId(),
-                    check.moduleKey()
-            );
-            if (module == null) {
-                visibilityLog("delayed recipeId={} token={} moduleRuntimeId={} moduleKey={} result=module missing publicApiUnavailable=false",
-                        check.recipeId(),
-                        check.token(),
-                        check.moduleRuntimeId(),
-                        check.moduleKey());
-                return;
-            }
-
-            List<IToken<?>> delayedTokens = snapshotTokens(module);
-            boolean delayedContainsToken = delayedTokens.contains(check.token());
-            boolean delayedHoldsRecipe = module.holdsRecipe(check.token());
-            visibilityLog("delayed recipeId={} token={} immediateAfterCount={} delayedAfterCount={} delayedContainsToken={} delayedHoldsRecipe={} tokens={}",
-                    check.recipeId(),
-                    check.token(),
-                    check.immediateAfterCount(),
-                    delayedTokens.size(),
-                    delayedContainsToken,
-                    delayedHoldsRecipe,
-                    summarizeTokens(delayedTokens));
-        } catch (RuntimeException exception) {
-            visibilityLog("delayed recipeId={} token={} result=exception type={} message={}",
-                    check.recipeId(),
-                    check.token(),
-                    exception.getClass().getName(),
-                    exception.getMessage());
-        }
-    }
-
     private static void success(ServerPlayer player, Component message) {
         player.displayClientMessage(message.copy().withStyle(ChatFormatting.GREEN), false);
     }
@@ -627,69 +514,4 @@ public final class DynamicRecipeTeachingService {
         }
     }
 
-    private static final class PendingVisibilityCheck {
-        private final ResourceLocation dimensionId;
-        private final BlockPos buildingPos;
-        private final int colonyId;
-        private final int moduleRuntimeId;
-        private final String moduleKey;
-        private final ResourceLocation recipeId;
-        private final IToken<?> token;
-        private final int immediateAfterCount;
-        private int remainingTicks;
-
-        private PendingVisibilityCheck(
-                ResourceLocation dimensionId,
-                BlockPos buildingPos,
-                int colonyId,
-                int moduleRuntimeId,
-                String moduleKey,
-                ResourceLocation recipeId,
-                IToken<?> token,
-                int immediateAfterCount,
-                int remainingTicks
-        ) {
-            this.dimensionId = dimensionId;
-            this.buildingPos = buildingPos;
-            this.colonyId = colonyId;
-            this.moduleRuntimeId = moduleRuntimeId;
-            this.moduleKey = moduleKey;
-            this.recipeId = recipeId;
-            this.token = token;
-            this.immediateAfterCount = immediateAfterCount;
-            this.remainingTicks = remainingTicks;
-        }
-
-        private ResourceLocation dimensionId() {
-            return dimensionId;
-        }
-
-        private BlockPos buildingPos() {
-            return buildingPos;
-        }
-
-        private int colonyId() {
-            return colonyId;
-        }
-
-        private int moduleRuntimeId() {
-            return moduleRuntimeId;
-        }
-
-        private String moduleKey() {
-            return moduleKey;
-        }
-
-        private ResourceLocation recipeId() {
-            return recipeId;
-        }
-
-        private IToken<?> token() {
-            return token;
-        }
-
-        private int immediateAfterCount() {
-            return immediateAfterCount;
-        }
-    }
 }
