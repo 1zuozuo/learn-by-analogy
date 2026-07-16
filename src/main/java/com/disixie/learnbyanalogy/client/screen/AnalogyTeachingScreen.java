@@ -73,12 +73,15 @@ public class AnalogyTeachingScreen extends AbstractContainerScreen<AnalogyTeachi
     private Button detailPreviousButton;
     private Button detailNextButton;
     private LayoutSpec layout = LayoutSpec.NORMAL;
+    private LearnedListGeometry learnedListGeometry;
 
     public AnalogyTeachingScreen(AnalogyTeachingMenu menu, Inventory playerInventory, Component title) {
         super(menu, playerInventory, LbaText.text("gui.learnbyanalogy.title"));
         this.imageWidth = PANEL_WIDTH;
         this.imageHeight = LayoutSpec.NORMAL.panelHeight();
         this.inventoryLabelY = 10000;
+        this.learnedListGeometry = LearnedListGeometry.forLayout(
+                LayoutSpec.NORMAL, PANEL_WIDTH, Minecraft.getInstance().font.lineHeight);
     }
 
     @Override
@@ -86,6 +89,7 @@ public class AnalogyTeachingScreen extends AbstractContainerScreen<AnalogyTeachi
         layout = LayoutSpec.forScreenHeight(this.height, font.lineHeight);
         this.imageWidth = PANEL_WIDTH;
         this.imageHeight = layout.panelHeight();
+        learnedListGeometry = LearnedListGeometry.forLayout(layout, imageWidth, font.lineHeight);
         super.init();
         clampPages();
         if (screenState == ScreenState.LIST) {
@@ -248,11 +252,8 @@ public class AnalogyTeachingScreen extends AbstractContainerScreen<AnalogyTeachi
             drawRowSurface(graphics, y, layout.searchRowStride() - 1, separatorRight, mouseX, mouseY);
             y += layout.searchRowStride();
         }
-        y = topPos + layout.learnedRowsY() - 2;
         for (int index = learnedStartIndex(); index < learnedEndIndex(); index++) {
-            drawRowSurface(graphics, y, layout.learnedRowStride() - 1,
-                    leftPos + imageWidth - 58 - BUTTON_COLUMN_GAP, mouseX, mouseY);
-            y += layout.learnedRowStride();
+            drawLearnedRowSurface(graphics, learnedListGeometry.visibleRow(learnedRecipePage, index), mouseX, mouseY);
         }
     }
 
@@ -273,6 +274,17 @@ public class AnalogyTeachingScreen extends AbstractContainerScreen<AnalogyTeachi
         boolean hovered = mouseX >= leftPos + 10 && mouseX < leftPos + imageWidth - 10 && mouseY >= y && mouseY < y + height;
         graphics.fill(leftPos + 10, y, leftPos + imageWidth - 10, y + height, hovered ? ROW_HOVER : ROW_CREAM);
         drawHorizontalSeparator(graphics, y + height - 1, separatorRight);
+    }
+
+    private void drawLearnedRowSurface(GuiGraphics graphics, int visibleRow, int mouseX, int mouseY) {
+        int rowTop = topPos + learnedListGeometry.rowTop(visibleRow);
+        int rowBottom = topPos + learnedListGeometry.rowBottom(visibleRow);
+        int left = leftPos + learnedListGeometry.cardLeft();
+        int right = leftPos + learnedListGeometry.cardRight();
+        boolean hovered = mouseX >= left && mouseX < right && mouseY >= rowTop && mouseY < rowBottom;
+        graphics.fill(left, rowTop, right, rowBottom, hovered ? ROW_HOVER : ROW_CREAM);
+        drawHorizontalSeparator(graphics, topPos + learnedListGeometry.separatorY(visibleRow),
+                leftPos + learnedListGeometry.separatorRight());
     }
 
     private static Button nativeButton(Component label, int x, int y, int width, int height, Button.OnPress onPress) {
@@ -329,14 +341,19 @@ public class AnalogyTeachingScreen extends AbstractContainerScreen<AnalogyTeachi
             return;
         }
         for (int index = learnedStartIndex(); index < learnedEndIndex(); index++) {
+            int visibleRow = learnedListGeometry.visibleRow(learnedRecipePage, index);
             LearnedRecipeListResponsePacket.Entry entry = learnedEntries.get(index);
             ItemStack output = itemStack(entry.outputItemId());
             if (!output.isEmpty()) {
-                graphics.renderItem(output, 12, y - 2);
+                graphics.renderItem(output, learnedListGeometry.iconX(), learnedListGeometry.iconY(visibleRow));
             }
-            graphics.drawString(font, truncate(entry.outputDisplayName() + " x" + entry.outputCount(), 26), 32, y + 2, TEXT_BROWN, false);
-            graphics.drawString(font, LbaText.text("gui.learnbyanalogy.learned_row_context", entry.ingredientGroupCount()), 32, y + 12, TEXT_MUTED, false);
-            y += layout.learnedRowStride();
+            graphics.drawString(font, truncateToWidth(entry.outputDisplayName() + " x" + entry.outputCount(),
+                            learnedListGeometry.textWidth()), learnedListGeometry.textX(),
+                    learnedListGeometry.nameBaselineY(visibleRow), TEXT_BROWN, false);
+            graphics.drawString(font, truncateToWidth(
+                            LbaText.text("gui.learnbyanalogy.learned_row_context", entry.ingredientGroupCount()).getString(),
+                            learnedListGeometry.textWidth()), learnedListGeometry.textX(),
+                    learnedListGeometry.groupBaselineY(visibleRow), TEXT_MUTED, false);
         }
     }
 
@@ -459,13 +476,13 @@ public class AnalogyTeachingScreen extends AbstractContainerScreen<AnalogyTeachi
             removeWidget(button);
         }
         learnedViewButtons.clear();
-        int y = topPos + layout.learnedRowsY();
         for (int index = learnedStartIndex(); index < learnedEndIndex(); index++) {
+            int visibleRow = learnedListGeometry.visibleRow(learnedRecipePage, index);
             LearnedRecipeListResponsePacket.Entry entry = learnedEntries.get(index);
             Button button = addRenderableWidget(nativeButton(LbaText.text("gui.learnbyanalogy.view"),
-                    leftPos + imageWidth - 58, y - 2, 46, 14, ignored -> viewDetail(entry)));
+                    leftPos + learnedListGeometry.buttonX(), topPos + learnedListGeometry.buttonY(visibleRow),
+                    learnedListGeometry.buttonWidth(), learnedListGeometry.buttonHeight(), ignored -> viewDetail(entry)));
             learnedViewButtons.add(button);
-            y += layout.learnedRowStride();
         }
     }
 
@@ -556,15 +573,15 @@ public class AnalogyTeachingScreen extends AbstractContainerScreen<AnalogyTeachi
     }
 
     private int learnedTotalPages() {
-        return learnedEntries.isEmpty() ? 0 : ((learnedEntries.size() - 1) / layout.learnedRowsPerPage()) + 1;
+        return learnedListGeometry.totalPages(learnedEntries.size());
     }
 
     private int learnedStartIndex() {
-        return learnedRecipePage * layout.learnedRowsPerPage();
+        return learnedListGeometry.startIndex(learnedRecipePage);
     }
 
     private int learnedEndIndex() {
-        return Math.min(learnedStartIndex() + layout.learnedRowsPerPage(), learnedEntries.size());
+        return learnedListGeometry.endIndex(learnedRecipePage, learnedEntries.size());
     }
 
     private void updateLearnedButtonState() {
@@ -599,7 +616,8 @@ public class AnalogyTeachingScreen extends AbstractContainerScreen<AnalogyTeachi
     }
 
     private void logLayout() {
-        int visibleRows = screenState == ScreenState.LIST ? Math.min(entries.size(), layout.searchRowsPerPage()) + Math.min(learnedEntries.size(), layout.learnedRowsPerPage()) : 0;
+        int visibleRows = screenState == ScreenState.LIST ? Math.min(entries.size(), layout.searchRowsPerPage())
+                + Math.min(learnedEntries.size(), learnedListGeometry.rowsPerPage()) : 0;
         int ingredientSlots = detail == null ? 0 : Math.min(detail.groups().size(), layout.detailGroupsPerPage());
         boolean controlsWithinBounds = leftPos >= 0 && topPos >= 0 && leftPos + imageWidth <= width && topPos + imageHeight <= height;
         boolean overlapDetected = layout.searchPagerY() + 20 > layout.learnedHeaderY() || layout.bottomPagerY() + 20 > layout.panelHeight();
@@ -666,6 +684,21 @@ public class AnalogyTeachingScreen extends AbstractContainerScreen<AnalogyTeachi
         return value.length() <= maxLength ? value : value.substring(0, maxLength - 3) + "...";
     }
 
+    private String truncateToWidth(String value, int maxWidth) {
+        if (maxWidth <= 0) {
+            return "";
+        }
+        if (font.width(value) <= maxWidth) {
+            return value;
+        }
+        String ellipsis = "...";
+        int ellipsisWidth = font.width(ellipsis);
+        if (ellipsisWidth >= maxWidth) {
+            return font.plainSubstrByWidth(ellipsis, maxWidth);
+        }
+        return font.plainSubstrByWidth(value, maxWidth - ellipsisWidth) + ellipsis;
+    }
+
     private String displaySearchText() {
         return currentSearchText.isBlank() ? "<all>" : truncate(currentSearchText, 24);
     }
@@ -676,7 +709,6 @@ public class AnalogyTeachingScreen extends AbstractContainerScreen<AnalogyTeachi
             LayoutMode mode,
             int panelHeight,
             int searchRowsPerPage,
-            int learnedRowsPerPage,
             int detailGroupsPerPage,
             int listTitleY,
             int contextY,
@@ -689,7 +721,6 @@ public class AnalogyTeachingScreen extends AbstractContainerScreen<AnalogyTeachi
             int searchRowStride,
             int searchPagerY,
             int learnedHeaderY,
-            int learnedRowStride,
             int detailBackY,
             int detailTitleY,
             int detailOutputY,
@@ -702,12 +733,12 @@ public class AnalogyTeachingScreen extends AbstractContainerScreen<AnalogyTeachi
             int detailGroupStride) {
 
         private static final LayoutSpec NORMAL = new LayoutSpec(
-                LayoutMode.NORMAL, 468, 8, 8, 6,
-                10, 28, 10, 84, 122, 118, 146, 160, 13, 266, 296, 15,
+                LayoutMode.NORMAL, 468, 8, 6,
+                10, 28, 10, 84, 122, 118, 146, 160, 13, 266, 296,
                 10, 16, 36, 42, 62, 88, 102, 126, 142, 38);
         private static final LayoutSpec COMPACT = new LayoutSpec(
-                LayoutMode.COMPACT, 414, 5, 6, 5,
-                8, 22, 9, 76, 92, 88, 112, 126, 13, 194, 224, 15,
+                LayoutMode.COMPACT, 414, 5, 5,
+                8, 22, 9, 76, 92, 88, 112, 126, 13, 194, 224,
                 8, 14, 32, 38, 58, 80, 94, 116, 126, 36);
 
         private static LayoutSpec forScreenHeight(int screenHeight, int lineHeight) {
@@ -734,15 +765,15 @@ public class AnalogyTeachingScreen extends AbstractContainerScreen<AnalogyTeachi
             int detailGridY = detailPreviewY + lineHeight + 4;
             int detailGroupsY = detailGridY + lineHeight + 6;
             return new LayoutSpec(
-                    LayoutMode.VERY_COMPACT, 308, 3, 5, 4,
-                    12, contextY, contextStride, instructionY, searchLabelY, searchBoxY, searchStatsY, searchRowsY, 12, 134, 160, 14,
+                    LayoutMode.VERY_COMPACT, 308, 3, 4,
+                    12, contextY, contextStride, instructionY, searchLabelY, searchBoxY, searchStatsY, searchRowsY, 12, 134, 160,
                     6, 12, 32, 38, 56, detailGroupsLabelY, detailPreviewY, detailGridY, detailGroupsY, 32);
         }
 
         private LayoutSpec withPanelHeight(int height) {
-            return new LayoutSpec(mode, height, searchRowsPerPage, learnedRowsPerPage, detailGroupsPerPage,
+            return new LayoutSpec(mode, height, searchRowsPerPage, detailGroupsPerPage,
                     listTitleY, contextY, contextLineStride, instructionY, searchLabelY, searchBoxY, searchPageY, searchRowsY,
-                    searchRowStride, searchPagerY, learnedHeaderY, learnedRowStride, detailBackY, detailTitleY, detailOutputY,
+                    searchRowStride, searchPagerY, learnedHeaderY, detailBackY, detailTitleY, detailOutputY,
                     detailSummaryY, detailStatusY, detailGroupsLabelY, detailPreviewY, detailGridY, detailGroupsY,
                     detailGroupStride);
         }
@@ -760,6 +791,98 @@ public class AnalogyTeachingScreen extends AbstractContainerScreen<AnalogyTeachi
         private int contentBottom() { return bottomPagerY() - 4; }
         private int footerTop() { return bottomPagerY(); }
         private int footerBottom() { return bottomPagerY() + 20; }
+    }
+
+    private record LearnedListGeometry(
+            int listTop,
+            int listBottom,
+            int rowHeight,
+            int rowStride,
+            int rowsPerPage,
+            int cardLeft,
+            int cardRight,
+            int separatorRight,
+            int separatorOffset,
+            int iconX,
+            int iconOffsetY,
+            int textX,
+            int nameBaselineOffset,
+            int groupBaselineOffset,
+            int textWidth,
+            int buttonX,
+            int buttonOffsetY,
+            int buttonWidth,
+            int buttonHeight) {
+
+        private static LearnedListGeometry forLayout(LayoutSpec layout, int panelWidth, int lineHeight) {
+            int listTop = layout.learnedRowsY() - 2;
+            int listBottom = layout.contentBottom();
+            int nameBaselineOffset = 2;
+            int groupBaselineOffset = nameBaselineOffset + lineHeight + 1;
+            int iconOffsetY = 3;
+            int buttonOffsetY = 1;
+            int buttonHeight = Math.max(20, lineHeight + 6);
+            int contentBottomOffset = Math.max(iconOffsetY + 16,
+                    Math.max(groupBaselineOffset + lineHeight, buttonOffsetY + buttonHeight));
+            int separatorOffset = contentBottomOffset + 1;
+            int rowHeight = separatorOffset + 1;
+            int rowStride = rowHeight + 1;
+            int availableHeight = Math.max(0, listBottom - listTop);
+            int rowsPerPage = availableHeight < rowHeight
+                    ? 1 : 1 + (availableHeight - rowHeight) / rowStride;
+            int buttonX = panelWidth - 58;
+            int textX = 32;
+            int separatorRight = buttonX - BUTTON_COLUMN_GAP;
+            return new LearnedListGeometry(
+                    listTop, listBottom, rowHeight, rowStride, rowsPerPage,
+                    10, panelWidth - 10, separatorRight, separatorOffset,
+                    12, iconOffsetY, textX, nameBaselineOffset, groupBaselineOffset,
+                    Math.max(0, separatorRight - textX), buttonX, buttonOffsetY, 46, buttonHeight);
+        }
+
+        private int rowTop(int visibleRow) {
+            return listTop + visibleRow * rowStride;
+        }
+
+        private int rowBottom(int visibleRow) {
+            return rowTop(visibleRow) + rowHeight;
+        }
+
+        private int separatorY(int visibleRow) {
+            return rowTop(visibleRow) + separatorOffset;
+        }
+
+        private int iconY(int visibleRow) {
+            return rowTop(visibleRow) + iconOffsetY;
+        }
+
+        private int nameBaselineY(int visibleRow) {
+            return rowTop(visibleRow) + nameBaselineOffset;
+        }
+
+        private int groupBaselineY(int visibleRow) {
+            return rowTop(visibleRow) + groupBaselineOffset;
+        }
+
+        private int buttonY(int visibleRow) {
+            return rowTop(visibleRow) + buttonOffsetY;
+        }
+
+        private int totalPages(int entryCount) {
+            return entryCount <= 0 ? 0 : ((entryCount - 1) / rowsPerPage) + 1;
+        }
+
+        private int startIndex(int page) {
+            return page * rowsPerPage;
+        }
+
+        private int endIndex(int page, int entryCount) {
+            return Math.min(startIndex(page) + rowsPerPage, entryCount);
+        }
+
+        private int visibleRow(int page, int entryIndex) {
+            return entryIndex - startIndex(page);
+        }
     }
 
     private static ItemStack itemStack(String itemIdText) {
