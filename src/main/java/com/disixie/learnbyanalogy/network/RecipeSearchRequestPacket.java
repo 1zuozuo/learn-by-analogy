@@ -1,8 +1,10 @@
 package com.disixie.learnbyanalogy.network;
 
 import com.disixie.learnbyanalogy.LearnByAnalogyMod;
+import com.disixie.learnbyanalogy.menu.AnalogyTeachingMenu;
 import com.disixie.learnbyanalogy.registry.ModNetwork;
 import com.disixie.learnbyanalogy.service.AnalogyTeachingEntryService;
+import com.disixie.learnbyanalogy.service.RecipeSearchRequestScheduler;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
@@ -52,13 +54,27 @@ public record RecipeSearchRequestPacket(int containerId, int page, int pageSize,
         NetworkEvent.Context ctx = context.get();
         ctx.enqueueWork(() -> {
             ServerPlayer sender = ctx.getSender();
-            if (sender == null) {
+            if (sender == null
+                    || !(sender.containerMenu instanceof AnalogyTeachingMenu)
+                    || sender.containerMenu.containerId != packet.containerId()) {
                 return;
             }
 
-            AnalogyTeachingEntryService.ValidationResult validation =
-                    AnalogyTeachingEntryService.validateOpenMenuContext(sender, packet.containerId());
-            if (!validation.valid()) {
+            RecipeSearchRequestScheduler.submit(sender, packet);
+        });
+        ctx.setPacketHandled(true);
+    }
+
+    public static boolean executeScheduled(ServerPlayer sender, RecipeSearchRequestPacket packet, boolean delayed) {
+        if (!(sender.containerMenu instanceof AnalogyTeachingMenu)
+                || sender.containerMenu.containerId != packet.containerId()) {
+            return false;
+        }
+
+        AnalogyTeachingEntryService.ValidationResult validation =
+                AnalogyTeachingEntryService.validateOpenMenuContext(sender, packet.containerId());
+        if (!validation.valid()) {
+            if (!delayed) {
                 if (!"context_unloaded".equals(validation.reason())) {
                     LearnByAnalogyMod.LOGGER.info(
                             "[LearnByAnalogy][ReleaseBoundary] search_context_rejected reason={} page={} pageSize={}",
@@ -66,13 +82,13 @@ public record RecipeSearchRequestPacket(int containerId, int page, int pageSize,
                 }
                 sender.displayClientMessage(net.minecraft.network.chat.Component.translatable(
                         "message.learnbyanalogy.search_unavailable", localizedReason(validation.reason())), true);
-                return;
             }
+            return false;
+        }
 
-            RecipeListResponsePacket response = buildResponse(sender, packet);
-            ModNetwork.CHANNEL.send(PacketDistributor.PLAYER.with(() -> sender), response);
-        });
-        ctx.setPacketHandled(true);
+        RecipeListResponsePacket response = buildResponse(sender, packet);
+        ModNetwork.CHANNEL.send(PacketDistributor.PLAYER.with(() -> sender), response);
+        return true;
     }
 
     private static net.minecraft.network.chat.Component localizedReason(String reason) {
@@ -96,21 +112,25 @@ public record RecipeSearchRequestPacket(int containerId, int page, int pageSize,
                 .toList();
 
         int total = matched.size();
-        int fromIndex = Math.min(packet.page() * packet.pageSize(), total);
-        int toIndex = Math.min(fromIndex + packet.pageSize(), total);
+        int maximumPage = total == 0 ? 0 : (total - 1) / packet.pageSize();
+        int actualPage = Math.min(packet.page(), maximumPage);
+        long fromIndexLong = (long) actualPage * packet.pageSize();
+        long toIndexLong = Math.min((long) total, fromIndexLong + packet.pageSize());
+        int fromIndex = (int) fromIndexLong;
+        int toIndex = (int) toIndexLong;
         List<RecipeListResponsePacket.Entry> pageEntries = new ArrayList<>(matched.subList(fromIndex, toIndex));
-        boolean hasPrevious = packet.page() > 0;
+        boolean hasPrevious = actualPage > 0;
         boolean hasNext = toIndex < total;
 
         LearnByAnalogyMod.LOGGER.info("{} query=\"{}\" page={} pageSize={} matchedCount={} returnedCount={}",
                 LOG_PREFIX,
                 packet.searchText(),
-                packet.page(),
+                actualPage,
                 packet.pageSize(),
                 total,
                 pageEntries.size());
 
-        return new RecipeListResponsePacket(packet.page(), packet.pageSize(), total, hasPrevious, hasNext, pageEntries);
+        return new RecipeListResponsePacket(actualPage, packet.pageSize(), total, hasPrevious, hasNext, pageEntries);
     }
 
     private static RecipeListResponsePacket.Entry toEntry(ServerPlayer sender, CraftingRecipe recipe) {
