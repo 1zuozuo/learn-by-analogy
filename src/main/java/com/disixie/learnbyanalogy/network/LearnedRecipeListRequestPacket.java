@@ -6,6 +6,7 @@ import com.disixie.learnbyanalogy.registry.ModNetwork;
 import com.disixie.learnbyanalogy.saved.DynamicRecipeRecord;
 import com.disixie.learnbyanalogy.saved.DynamicRecipeSavedData;
 import com.disixie.learnbyanalogy.service.AnalogyTeachingEntryService;
+import com.disixie.learnbyanalogy.service.LearnedRecipeListRequestScheduler;
 import com.minecolonies.api.colony.buildings.modules.ICraftingBuildingModule;
 import java.util.Comparator;
 import java.util.List;
@@ -13,6 +14,7 @@ import java.util.Set;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.inventory.AbstractContainerMenu;
@@ -41,46 +43,67 @@ public record LearnedRecipeListRequestPacket(int containerId) {
 
             AbstractContainerMenu currentMenu = sender.containerMenu;
             if (!(currentMenu instanceof AnalogyTeachingMenu menu) || currentMenu.containerId != packet.containerId()) {
-                reject(sender, "menu_mismatch");
                 return;
             }
 
-            AnalogyTeachingEntryService.ValidationResult validation =
-                    AnalogyTeachingEntryService.validateOpenMenuContext(sender, packet.containerId());
-            if (!validation.valid()) {
-                reject(sender, validation.reason());
-                return;
-            }
-            ServerLevel level = validation.level();
-            ICraftingBuildingModule module = validation.module();
-
-            List<DynamicRecipeRecord> scopedRecords = DynamicRecipeSavedData.get(level).listForModule(
-                    menu.getDimensionId(),
-                    menu.getColonyId(),
-                    menu.getBuildingPos(),
-                    menu.getModuleRuntimeId(),
-                    menu.getModuleKey()
-            );
-            Set<String> activeRecipeTokens = module.getRecipes().stream()
-                    .filter(token -> token != null)
-                    .map(String::valueOf)
-                    .collect(Collectors.toUnmodifiableSet());
-            List<DynamicRecipeRecord> activeRecords = scopedRecords.stream()
-                    .filter(record -> activeRecipeTokens.contains(record.minecoloniesRecipeToken()))
-                    .sorted(Comparator.comparing(record -> record.originalRecipeId().toString()))
-                    .toList();
-            List<LearnedRecipeListResponsePacket.Entry> entries = activeRecords.stream()
-                    .map(LearnedRecipeListRequestPacket::toEntry)
-                    .toList();
-            LearnedRecipeListResponsePacket response = new LearnedRecipeListResponsePacket(entries.size(), entries);
-            LearnByAnalogyMod.LOGGER.info(
-                    "{} result=success player={} colonyId={} dimension={} buildingPos={} moduleRuntimeId={} moduleKey={} scoped={} active={} visible={} staleFiltered={}",
-                    LOG_PREFIX, sender.getGameProfile().getName(), menu.getColonyId(), menu.getDimensionId(),
-                    menu.getBuildingPos(), menu.getModuleRuntimeId(), menu.getModuleKey(), scopedRecords.size(),
-                    activeRecords.size(), entries.size(), scopedRecords.size() - activeRecords.size());
-            ModNetwork.CHANNEL.send(PacketDistributor.PLAYER.with(() -> sender), response);
+            LearnedRecipeListRequestScheduler.submit(sender, packet);
         });
         ctx.setPacketHandled(true);
+    }
+
+    public static boolean executeScheduled(
+            MinecraftServer expectedServer,
+            ServerPlayer sender,
+            int expectedContainerId,
+            boolean delayed
+    ) {
+        if (sender.getServer() != expectedServer
+                || expectedServer.getPlayerList().getPlayer(sender.getUUID()) != sender) {
+            return false;
+        }
+
+        AbstractContainerMenu currentMenu = sender.containerMenu;
+        if (!(currentMenu instanceof AnalogyTeachingMenu menu) || currentMenu.containerId != expectedContainerId) {
+            return false;
+        }
+
+        AnalogyTeachingEntryService.ValidationResult validation =
+                AnalogyTeachingEntryService.validateOpenMenuContext(sender, expectedContainerId);
+        if (!validation.valid()) {
+            if (!delayed) {
+                reject(sender, validation.reason());
+            }
+            return false;
+        }
+
+        ServerLevel level = validation.level();
+        ICraftingBuildingModule module = validation.module();
+        List<DynamicRecipeRecord> scopedRecords = DynamicRecipeSavedData.get(level).listForModule(
+                menu.getDimensionId(),
+                menu.getColonyId(),
+                menu.getBuildingPos(),
+                menu.getModuleRuntimeId(),
+                menu.getModuleKey()
+        );
+        Set<String> activeRecipeTokens = module.getRecipes().stream()
+                .filter(token -> token != null)
+                .map(String::valueOf)
+                .collect(Collectors.toUnmodifiableSet());
+        List<DynamicRecipeRecord> activeRecords = scopedRecords.stream()
+                .filter(record -> activeRecipeTokens.contains(record.minecoloniesRecipeToken()))
+                .sorted(Comparator.comparing(record -> record.originalRecipeId().toString()))
+                .toList();
+        List<LearnedRecipeListResponsePacket.Entry> entries = activeRecords.stream()
+                .map(LearnedRecipeListRequestPacket::toEntry)
+                .toList();
+        LearnedRecipeListResponsePacket response = new LearnedRecipeListResponsePacket(entries.size(), entries);
+        LearnByAnalogyMod.LOGGER.info(
+                "{} result=success player={} colonyId={} dimension={} buildingPos={} moduleRuntimeId={} moduleKey={} scoped={} active={} visible={} staleFiltered={}",
+                LOG_PREFIX, sender.getGameProfile().getName(), menu.getColonyId(), menu.getDimensionId(),
+                menu.getBuildingPos(), menu.getModuleRuntimeId(), menu.getModuleKey(), scopedRecords.size(),
+                activeRecords.size(), entries.size(), scopedRecords.size() - activeRecords.size());
+        ModNetwork.CHANNEL.send(PacketDistributor.PLAYER.with(() -> sender), response);
+        return true;
     }
 
     private static LearnedRecipeListResponsePacket.Entry toEntry(DynamicRecipeRecord record) {
