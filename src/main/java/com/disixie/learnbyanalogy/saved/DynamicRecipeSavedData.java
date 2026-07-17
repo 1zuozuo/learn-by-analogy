@@ -84,15 +84,18 @@ public class DynamicRecipeSavedData extends SavedData {
 
     public void putOrUpdate(DynamicRecipeRecord record) {
         ExactRecordKey exactKey = ExactRecordKey.from(record);
-        Integer recordIndex = exactRecordIndexes.get(exactKey);
-        if (recordIndex != null && !ExactRecordKey.from(records.get(recordIndex)).equals(exactKey)) {
+        Integer encodedRecordIndex = exactRecordIndexes.get(exactKey);
+        int recordIndex = encodedRecordIndex == null ? -1 : primaryRecordIndex(encodedRecordIndex);
+        if (encodedRecordIndex != null && (recordIndex < 0 || recordIndex >= records.size()
+                || !ExactRecordKey.from(records.get(recordIndex)).equals(exactKey))) {
             rebuildIndexes();
-            recordIndex = exactRecordIndexes.get(exactKey);
+            encodedRecordIndex = exactRecordIndexes.get(exactKey);
+            recordIndex = encodedRecordIndex == null ? -1 : primaryRecordIndex(encodedRecordIndex);
             if (INDEX_RECOVERY_WARNING_LOGGED.compareAndSet(false, true)) {
                 LearnByAnalogyMod.LOGGER.warn(LOG_PREFIX + " index inconsistency recovered by rebuild");
             }
         }
-        if (recordIndex != null) {
+        if (encodedRecordIndex != null) {
             DynamicRecipeRecord existing = records.get(recordIndex);
             records.set(recordIndex, record.withTimes(existing.createdGameTime(), record.updatedGameTime()));
             setDirty();
@@ -118,7 +121,7 @@ public class DynamicRecipeSavedData extends SavedData {
             String moduleKey,
             String minecoloniesRecipeToken
     ) {
-        Integer recordIndex = exactRecordIndexes.get(new ExactRecordKey(
+        Integer encodedRecordIndex = exactRecordIndexes.get(new ExactRecordKey(
                 dimensionId,
                 colonyId,
                 buildingPos.asLong(),
@@ -126,7 +129,49 @@ public class DynamicRecipeSavedData extends SavedData {
                 moduleKey,
                 minecoloniesRecipeToken
         ));
-        return recordIndex == null ? Optional.empty() : Optional.of(records.get(recordIndex));
+        if (encodedRecordIndex == null) {
+            return Optional.empty();
+        }
+        int recordIndex = primaryRecordIndex(encodedRecordIndex);
+        return recordIndex < 0 || recordIndex >= records.size()
+                ? Optional.empty()
+                : Optional.of(records.get(recordIndex));
+    }
+
+    /**
+     * Returns the exact-key index result without choosing an arbitrary record when persisted data is ambiguous
+     * or the in-memory index is inconsistent. This is read-only and does not repair or rebuild SavedData.
+     */
+    public ExactLookupResult findExact(
+            ResourceLocation dimensionId,
+            int colonyId,
+            BlockPos buildingPos,
+            int moduleRuntimeId,
+            String moduleKey,
+            String minecoloniesRecipeToken
+    ) {
+        ExactRecordKey key = new ExactRecordKey(
+                dimensionId,
+                colonyId,
+                buildingPos.asLong(),
+                moduleRuntimeId,
+                moduleKey,
+                minecoloniesRecipeToken
+        );
+        Integer recordIndex = exactRecordIndexes.get(key);
+        if (recordIndex == null) {
+            return ExactLookupResult.notFound();
+        }
+        if (isAmbiguousRecordIndex(recordIndex)) {
+            return ExactLookupResult.ambiguous();
+        }
+        if (recordIndex < 0 || recordIndex >= records.size()) {
+            return ExactLookupResult.corrupt();
+        }
+        DynamicRecipeRecord record = records.get(recordIndex);
+        return ExactRecordKey.from(record).equals(key)
+                ? ExactLookupResult.exact(record)
+                : ExactLookupResult.corrupt();
     }
 
     public Optional<DynamicRecipeRecord> findStable(
@@ -238,7 +283,10 @@ public class DynamicRecipeSavedData extends SavedData {
     }
 
     private void indexRecord(DynamicRecipeRecord record, int index) {
-        exactRecordIndexes.putIfAbsent(ExactRecordKey.from(record), index);
+        exactRecordIndexes.merge(ExactRecordKey.from(record), index,
+                (existingIndex, ignoredIndex) -> isAmbiguousRecordIndex(existingIndex)
+                        ? existingIndex
+                        : encodeAmbiguousRecordIndex(existingIndex));
         stableRecordIndexes.putIfAbsent(StableRecordKey.from(record), index);
         moduleScopeIndexes.computeIfAbsent(ModuleScopeKey.from(record), ignored -> new ArrayList<>()).add(index);
         stableModuleScopes.add(StableModuleScopeKey.from(record));
@@ -255,6 +303,20 @@ public class DynamicRecipeSavedData extends SavedData {
                 shortToken(record.minecoloniesRecipeToken()),
                 record.ingredientGroups().size(),
                 candidateCount);
+    }
+
+    private static boolean isAmbiguousRecordIndex(int encodedRecordIndex) {
+        return encodedRecordIndex < 0;
+    }
+
+    private static int encodeAmbiguousRecordIndex(int primaryRecordIndex) {
+        return -primaryRecordIndex - 2;
+    }
+
+    private static int primaryRecordIndex(int encodedRecordIndex) {
+        return isAmbiguousRecordIndex(encodedRecordIndex)
+                ? -encodedRecordIndex - 2
+                : encodedRecordIndex;
     }
 
     public static String shortToken(String token) {
@@ -338,5 +400,30 @@ public class DynamicRecipeSavedData extends SavedData {
                     record.moduleKey()
             );
         }
+    }
+
+    public record ExactLookupResult(ExactLookupStatus status, DynamicRecipeRecord record) {
+        private static ExactLookupResult notFound() {
+            return new ExactLookupResult(ExactLookupStatus.NOT_FOUND, null);
+        }
+
+        private static ExactLookupResult exact(DynamicRecipeRecord record) {
+            return new ExactLookupResult(ExactLookupStatus.EXACT, record);
+        }
+
+        private static ExactLookupResult ambiguous() {
+            return new ExactLookupResult(ExactLookupStatus.AMBIGUOUS, null);
+        }
+
+        private static ExactLookupResult corrupt() {
+            return new ExactLookupResult(ExactLookupStatus.CORRUPT, null);
+        }
+    }
+
+    public enum ExactLookupStatus {
+        NOT_FOUND,
+        EXACT,
+        AMBIGUOUS,
+        CORRUPT
     }
 }

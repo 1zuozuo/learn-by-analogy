@@ -74,26 +74,35 @@ public record LearnedRecipeDetailRequestPacket(int containerId, String selectorT
                     .filter(token -> token != null)
                     .map(String::valueOf)
                     .collect(Collectors.toUnmodifiableSet());
-            List<DynamicRecipeRecord> matches = DynamicRecipeSavedData.get(level).listForModule(
-                            menu.getDimensionId(),
-                            menu.getColonyId(),
-                            menu.getBuildingPos(),
-                            menu.getModuleRuntimeId(),
-                            menu.getModuleKey()
-                    ).stream()
-                    .filter(record -> record.minecoloniesRecipeToken().equals(packet.selectorToken))
-                    .filter(record -> activeTokens.contains(record.minecoloniesRecipeToken()))
-                    .toList();
-            if (matches.isEmpty()) {
-                reject(sender, packet, "inactive_selector");
-                return;
-            }
-            if (matches.size() != 1) {
+            DynamicRecipeSavedData.ExactLookupResult lookup = DynamicRecipeSavedData.get(level).findExact(
+                    menu.getDimensionId(),
+                    menu.getColonyId(),
+                    menu.getBuildingPos(),
+                    menu.getModuleRuntimeId(),
+                    menu.getModuleKey(),
+                    packet.selectorToken
+            );
+            if (lookup.status() == DynamicRecipeSavedData.ExactLookupStatus.AMBIGUOUS) {
                 reject(sender, packet, "record_not_unique");
                 return;
             }
+            if (lookup.status() != DynamicRecipeSavedData.ExactLookupStatus.EXACT) {
+                reject(sender, packet, "inactive_selector");
+                return;
+            }
+            DynamicRecipeRecord record = lookup.record();
+            if (!record.dimensionId().equals(menu.getDimensionId())
+                    || record.colonyId() != menu.getColonyId()
+                    || !record.buildingPos().equals(menu.getBuildingPos())
+                    || record.moduleRuntimeId() != menu.getModuleRuntimeId()
+                    || !record.moduleKey().equals(menu.getModuleKey())
+                    || !record.minecoloniesRecipeToken().equals(packet.selectorToken)
+                    || !activeTokens.contains(record.minecoloniesRecipeToken())) {
+                reject(sender, packet, "inactive_selector");
+                return;
+            }
 
-            LearnedRecipeDetailResponsePacket response = toResponse(packet.containerId, matches.get(0), sender.server.getRecipeManager());
+            LearnedRecipeDetailResponsePacket response = toResponse(packet.containerId, record, sender.server.getRecipeManager());
             if (!response.success()) {
                 reject(sender, packet, response.message());
                 return;
