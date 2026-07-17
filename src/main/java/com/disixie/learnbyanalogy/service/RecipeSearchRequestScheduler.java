@@ -57,6 +57,7 @@ public final class RecipeSearchRequestScheduler {
 
         MinecraftServer server = event.getServer();
         LearnedRecipeListRequestScheduler.onServerTick(server);
+        LearnedRecipeDetailRequestScheduler.onServerTick(server);
         ServerState serverState = SERVER_STATES.get(server);
         if (serverState == null) {
             return;
@@ -98,6 +99,7 @@ public final class RecipeSearchRequestScheduler {
         }
 
         LearnedRecipeListRequestScheduler.onPlayerLoggedOut(player);
+        LearnedRecipeDetailRequestScheduler.onPlayerLoggedOut(player);
         MinecraftServer server = player.getServer();
         ServerState serverState = server == null ? null : SERVER_STATES.get(server);
         if (serverState != null) {
@@ -109,6 +111,7 @@ public final class RecipeSearchRequestScheduler {
     @SubscribeEvent
     public static void onServerStopping(ServerStoppingEvent event) {
         LearnedRecipeListRequestScheduler.onServerStopping(event.getServer());
+        LearnedRecipeDetailRequestScheduler.onServerStopping(event.getServer());
         SERVER_STATES.remove(event.getServer());
     }
 

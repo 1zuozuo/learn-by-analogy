@@ -10,6 +10,7 @@ import com.disixie.learnbyanalogy.saved.DynamicRecipeSavedData;
 import com.disixie.learnbyanalogy.service.AnalogyTeachingEntryService;
 import com.disixie.learnbyanalogy.service.DynamicRecipeFamilyResolver;
 import com.disixie.learnbyanalogy.service.DynamicRecipeCycleGroups;
+import com.disixie.learnbyanalogy.service.LearnedRecipeDetailRequestScheduler;
 import com.minecolonies.api.colony.buildings.modules.ICraftingBuildingModule;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -19,6 +20,7 @@ import java.util.Set;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.inventory.AbstractContainerMenu;
@@ -61,62 +63,93 @@ public record LearnedRecipeDetailRequestPacket(int containerId, String selectorT
                 return;
             }
 
-            AnalogyTeachingEntryService.ValidationResult validation =
-                    AnalogyTeachingEntryService.validateOpenMenuContext(sender, packet.containerId());
-            if (!validation.valid()) {
-                reject(sender, packet, validation.reason());
-                return;
-            }
-            ServerLevel level = validation.level();
-            ICraftingBuildingModule module = validation.module();
-
-            Set<String> activeTokens = module.getRecipes().stream()
-                    .filter(token -> token != null)
-                    .map(String::valueOf)
-                    .collect(Collectors.toUnmodifiableSet());
-            DynamicRecipeSavedData.ExactLookupResult lookup = DynamicRecipeSavedData.get(level).findExact(
-                    menu.getDimensionId(),
-                    menu.getColonyId(),
-                    menu.getBuildingPos(),
-                    menu.getModuleRuntimeId(),
-                    menu.getModuleKey(),
-                    packet.selectorToken
-            );
-            if (lookup.status() == DynamicRecipeSavedData.ExactLookupStatus.AMBIGUOUS) {
-                reject(sender, packet, "record_not_unique");
-                return;
-            }
-            if (lookup.status() != DynamicRecipeSavedData.ExactLookupStatus.EXACT) {
-                reject(sender, packet, "inactive_selector");
-                return;
-            }
-            DynamicRecipeRecord record = lookup.record();
-            if (!record.dimensionId().equals(menu.getDimensionId())
-                    || record.colonyId() != menu.getColonyId()
-                    || !record.buildingPos().equals(menu.getBuildingPos())
-                    || record.moduleRuntimeId() != menu.getModuleRuntimeId()
-                    || !record.moduleKey().equals(menu.getModuleKey())
-                    || !record.minecoloniesRecipeToken().equals(packet.selectorToken)
-                    || !activeTokens.contains(record.minecoloniesRecipeToken())) {
-                reject(sender, packet, "inactive_selector");
-                return;
-            }
-
-            LearnedRecipeDetailResponsePacket response = toResponse(packet.containerId, record, sender.server.getRecipeManager());
-            if (!response.success()) {
-                reject(sender, packet, response.message());
-                return;
-            }
-            LearnedRecipeDetailResponsePacket.Detail detail = response.detail();
-            int truncatedGroups = (int) detail.groups().stream().filter(LearnedRecipeDetailResponsePacket.Group::truncated).count();
-            LearnByAnalogyMod.LOGGER.info(
-                    "{} result=success player={} tokenShort={} truncated={} groups={} candidateTotal={} candidatePreview={} truncatedGroups={}",
-                    LOG_PREFIX, sender.getGameProfile().getName(), DynamicRecipeSavedData.shortToken(packet.selectorToken),
-                    detail.truncated(), detail.groups().size(), detail.originalCandidateTotal(),
-                    detail.previewCandidateTotal(), truncatedGroups);
-            ModNetwork.CHANNEL.send(PacketDistributor.PLAYER.with(() -> sender), response);
+            LearnedRecipeDetailRequestScheduler.submit(sender, packet);
         });
         ctx.setPacketHandled(true);
+    }
+
+    public static boolean executeScheduled(
+            MinecraftServer expectedServer,
+            ServerPlayer sender,
+            int expectedContainerId,
+            String expectedSelectorToken,
+            boolean delayed
+    ) {
+        LearnedRecipeDetailRequestPacket packet = new LearnedRecipeDetailRequestPacket(expectedContainerId, expectedSelectorToken);
+        if (sender.getServer() != expectedServer
+                || expectedServer.getPlayerList().getPlayer(sender.getUUID()) != sender) {
+            return false;
+        }
+        if (packet.selectorToken == null || packet.selectorToken.isBlank()) {
+            rejectIfImmediate(sender, packet, delayed, "inactive_selector");
+            return false;
+        }
+
+        AbstractContainerMenu currentMenu = sender.containerMenu;
+        if (!(currentMenu instanceof AnalogyTeachingMenu menu)) {
+            rejectIfImmediate(sender, packet, delayed, "menu_mismatch");
+            return false;
+        }
+        if (currentMenu.containerId != packet.containerId) {
+            rejectIfImmediate(sender, packet, delayed, "container_mismatch");
+            return false;
+        }
+
+        AnalogyTeachingEntryService.ValidationResult validation =
+                AnalogyTeachingEntryService.validateOpenMenuContext(sender, packet.containerId());
+        if (!validation.valid()) {
+            rejectIfImmediate(sender, packet, delayed, validation.reason());
+            return false;
+        }
+        ServerLevel level = validation.level();
+        ICraftingBuildingModule module = validation.module();
+
+        Set<String> activeTokens = module.getRecipes().stream()
+                .filter(token -> token != null)
+                .map(String::valueOf)
+                .collect(Collectors.toUnmodifiableSet());
+        DynamicRecipeSavedData.ExactLookupResult lookup = DynamicRecipeSavedData.get(level).findExact(
+                menu.getDimensionId(),
+                menu.getColonyId(),
+                menu.getBuildingPos(),
+                menu.getModuleRuntimeId(),
+                menu.getModuleKey(),
+                packet.selectorToken
+        );
+        if (lookup.status() == DynamicRecipeSavedData.ExactLookupStatus.AMBIGUOUS) {
+            rejectIfImmediate(sender, packet, delayed, "record_not_unique");
+            return false;
+        }
+        if (lookup.status() != DynamicRecipeSavedData.ExactLookupStatus.EXACT) {
+            rejectIfImmediate(sender, packet, delayed, "inactive_selector");
+            return false;
+        }
+        DynamicRecipeRecord record = lookup.record();
+        if (!record.dimensionId().equals(menu.getDimensionId())
+                || record.colonyId() != menu.getColonyId()
+                || !record.buildingPos().equals(menu.getBuildingPos())
+                || record.moduleRuntimeId() != menu.getModuleRuntimeId()
+                || !record.moduleKey().equals(menu.getModuleKey())
+                || !record.minecoloniesRecipeToken().equals(packet.selectorToken)
+                || !activeTokens.contains(record.minecoloniesRecipeToken())) {
+            rejectIfImmediate(sender, packet, delayed, "inactive_selector");
+            return false;
+        }
+
+        LearnedRecipeDetailResponsePacket response = toResponse(packet.containerId, record, sender.server.getRecipeManager());
+        if (!response.success()) {
+            rejectIfImmediate(sender, packet, delayed, response.message());
+            return false;
+        }
+        LearnedRecipeDetailResponsePacket.Detail detail = response.detail();
+        int truncatedGroups = (int) detail.groups().stream().filter(LearnedRecipeDetailResponsePacket.Group::truncated).count();
+        LearnByAnalogyMod.LOGGER.info(
+                "{} result=success player={} tokenShort={} truncated={} groups={} candidateTotal={} candidatePreview={} truncatedGroups={}",
+                LOG_PREFIX, sender.getGameProfile().getName(), DynamicRecipeSavedData.shortToken(packet.selectorToken),
+                detail.truncated(), detail.groups().size(), detail.originalCandidateTotal(),
+                detail.previewCandidateTotal(), truncatedGroups);
+        ModNetwork.CHANNEL.send(PacketDistributor.PLAYER.with(() -> sender), response);
+        return true;
     }
 
     private static LearnedRecipeDetailResponsePacket toResponse(
@@ -237,6 +270,17 @@ public record LearnedRecipeDetailRequestPacket(int containerId, String selectorT
     }
 
     private record PreviewSourceGroup(DynamicIngredientGroup group) {
+    }
+
+    private static void rejectIfImmediate(
+            ServerPlayer sender,
+            LearnedRecipeDetailRequestPacket packet,
+            boolean delayed,
+            String reason
+    ) {
+        if (!delayed) {
+            reject(sender, packet, reason);
+        }
     }
 
     private static void reject(ServerPlayer sender, LearnedRecipeDetailRequestPacket packet, String reason) {
