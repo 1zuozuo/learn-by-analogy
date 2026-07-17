@@ -12,7 +12,7 @@ import net.minecraftforge.network.NetworkEvent;
 
 /** Immutable client snapshot. It carries display fields only and never mutates SavedData. */
 public record LearnedRecipeListResponsePacket(int totalRecordCount, List<Entry> entries) {
-    private static final int MAX_ENTRIES = 64;
+    static final int MAX_ENTRIES = 64;
     private static final int MAX_STRING_LENGTH = 256;
     private static final int MAX_SELECTOR_LENGTH = 1024;
 

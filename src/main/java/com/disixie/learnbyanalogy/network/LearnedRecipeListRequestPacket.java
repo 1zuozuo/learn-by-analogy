@@ -93,15 +93,17 @@ public record LearnedRecipeListRequestPacket(int containerId) {
                 .filter(record -> activeRecipeTokens.contains(record.minecoloniesRecipeToken()))
                 .sorted(Comparator.comparing(record -> record.originalRecipeId().toString()))
                 .toList();
-        List<LearnedRecipeListResponsePacket.Entry> entries = activeRecords.stream()
+        int activeRecordCount = activeRecords.size();
+        int entryCount = Math.min(activeRecordCount, LearnedRecipeListResponsePacket.MAX_ENTRIES);
+        List<LearnedRecipeListResponsePacket.Entry> entries = activeRecords.subList(0, entryCount).stream()
                 .map(LearnedRecipeListRequestPacket::toEntry)
                 .toList();
-        LearnedRecipeListResponsePacket response = new LearnedRecipeListResponsePacket(entries.size(), entries);
+        LearnedRecipeListResponsePacket response = new LearnedRecipeListResponsePacket(activeRecordCount, entries);
         LearnByAnalogyMod.LOGGER.info(
                 "{} result=success player={} colonyId={} dimension={} buildingPos={} moduleRuntimeId={} moduleKey={} scoped={} active={} visible={} staleFiltered={}",
                 LOG_PREFIX, sender.getGameProfile().getName(), menu.getColonyId(), menu.getDimensionId(),
                 menu.getBuildingPos(), menu.getModuleRuntimeId(), menu.getModuleKey(), scopedRecords.size(),
-                activeRecords.size(), entries.size(), scopedRecords.size() - activeRecords.size());
+                activeRecordCount, activeRecordCount, scopedRecords.size() - activeRecordCount);
         ModNetwork.CHANNEL.send(PacketDistributor.PLAYER.with(() -> sender), response);
         return true;
     }
