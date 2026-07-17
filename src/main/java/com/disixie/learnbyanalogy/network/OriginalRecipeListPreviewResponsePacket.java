@@ -4,6 +4,7 @@ import com.disixie.learnbyanalogy.client.OriginalRecipeListPreviewClientCache;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Supplier;
+import java.nio.charset.StandardCharsets;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.resources.ResourceLocation;
@@ -25,6 +26,14 @@ public record OriginalRecipeListPreviewResponsePacket(
     public static final int MAX_NONCE_LENGTH = 64;
     public static final int MAX_STRING_LENGTH = 256;
     public static final int MAX_DISPLAY_COUNT = 64;
+    /** Registered as discriminator 11; IndexedMessageCodec writes it as one unsigned byte. */
+    public static final int SIMPLE_CHANNEL_DISCRIMINATOR_BYTES = 1;
+    public static final long MAX_ENCODED_PAYLOAD_BYTES = 1_000_000L;
+    private static final int MAX_RESOURCE_LOCATION_LENGTH = 32_767;
+    private static final ResourceLocation FAIL_CLOSED_DIMENSION = new ResourceLocation("minecraft", "overworld");
+    private static final String FAIL_CLOSED_MODULE_KEY = "invalid";
+    private static final String FAIL_CLOSED_NONCE = "0";
+    private static final String FAIL_CLOSED_MESSAGE = "preview_response_invalid";
 
     public OriginalRecipeListPreviewResponsePacket {
         entries = List.copyOf(entries);
@@ -33,6 +42,113 @@ public record OriginalRecipeListPreviewResponsePacket(
     public static OriginalRecipeListPreviewResponsePacket error(OriginalRecipeListPreviewRequestPacket request, String message) {
         return new OriginalRecipeListPreviewResponsePacket(request.dimensionId(), request.colonyId(), request.buildingPos(),
                 request.moduleRuntimeId(), request.moduleKey(), request.nonce(), false, message, 0, 0, List.of());
+    }
+
+    public static OriginalRecipeListPreviewResponsePacket success(OriginalRecipeListPreviewRequestPacket request,
+                                                                   int truncatedRecordCount, int omittedRecordCount,
+                                                                   List<Entry> entries) {
+        return new OriginalRecipeListPreviewResponsePacket(request.dimensionId(), request.colonyId(), request.buildingPos(),
+                request.moduleRuntimeId(), request.moduleKey(), request.nonce(), true, "ok", truncatedRecordCount,
+                omittedRecordCount, entries);
+    }
+
+    /**
+     * Exact SimpleChannel payload accounting for this response family. A negative result means that the current
+     * encoder would reject a field or that the response violates its existing decoder limits.
+     */
+    public static long encodedPayloadBytes(OriginalRecipeListPreviewResponsePacket packet) {
+        try {
+            if (packet == null || packet.dimensionId == null || packet.buildingPos == null || packet.entries == null
+                    || packet.truncatedRecordCount < 0 || packet.omittedRecordCount < 0 || packet.entries.size() > MAX_ENTRIES) {
+                return -1L;
+            }
+            long bytes = SIMPLE_CHANNEL_DISCRIMINATOR_BYTES;
+            bytes = add(bytes, utfBytes(packet.dimensionId.toString(), MAX_RESOURCE_LOCATION_LENGTH)); // writeResourceLocation
+            bytes = add(bytes, 4L); // colonyId writeInt
+            bytes = add(bytes, 8L); // buildingPos writeBlockPos (packed long)
+            bytes = add(bytes, 4L); // moduleRuntimeId writeInt
+            bytes = add(bytes, utfBytes(packet.moduleKey, MAX_MODULE_KEY_LENGTH));
+            bytes = add(bytes, utfBytes(packet.nonce, MAX_NONCE_LENGTH));
+            bytes = add(bytes, 1L); // success writeBoolean
+            bytes = add(bytes, utfBytes(packet.message, MAX_STRING_LENGTH));
+            bytes = add(bytes, 4L); // truncatedRecordCount writeInt
+            bytes = add(bytes, 4L); // omittedRecordCount writeInt
+            bytes = add(bytes, 4L); // entries.size writeInt
+            int totalCandidates = 0;
+            for (Entry entry : packet.entries) {
+                if (entry == null || entry.token == null || entry.token.isBlank() || entry.slots == null
+                        || entry.slots.size() > MAX_SLOTS_PER_ENTRY) return -1L;
+                bytes = add(bytes, utfBytes(entry.token, MAX_TOKEN_LENGTH));
+                bytes = add(bytes, 4L); // entry.slots.size writeInt
+                boolean[] usedSlots = new boolean[MAX_SLOTS_PER_ENTRY];
+                for (Slot slot : entry.slots) {
+                    if (slot == null || slot.candidates == null || slot.displaySlotIndex < 0
+                            || slot.displaySlotIndex >= MAX_SLOTS_PER_ENTRY || usedSlots[slot.displaySlotIndex]
+                            || slot.requiredCount < 1 || slot.requiredCount > MAX_DISPLAY_COUNT || slot.cycleGroupId < -1
+                            || slot.cycleGroupId >= MAX_SLOTS_PER_ENTRY || slot.candidates.isEmpty()
+                            || slot.candidates.size() > MAX_CANDIDATES_PER_SLOT
+                            || totalCandidates > MAX_TOTAL_CANDIDATE_STACKS - slot.candidates.size()) return -1L;
+                    usedSlots[slot.displaySlotIndex] = true;
+                    totalCandidates += slot.candidates.size();
+                    bytes = add(bytes, 16L); // displaySlotIndex, requiredCount, cycleGroupId, candidates.size
+                    for (Candidate candidate : slot.candidates) {
+                        if (candidate == null || candidate.displayCount < 1 || candidate.displayCount > MAX_DISPLAY_COUNT) return -1L;
+                        bytes = add(bytes, utfBytes(candidate.itemId, MAX_STRING_LENGTH));
+                        bytes = add(bytes, 4L); // displayCount writeInt
+                    }
+                }
+            }
+            return bytes;
+        } catch (ArithmeticException ignored) {
+            return -1L;
+        }
+    }
+
+    public static boolean isTransportSafe(OriginalRecipeListPreviewResponsePacket packet) {
+        long bytes = encodedPayloadBytes(packet);
+        return bytes >= 0L && bytes <= MAX_ENCODED_PAYLOAD_BYTES;
+    }
+
+    public static boolean fitsWriteUtf(String value, int maxCharacters) {
+        if (value == null || value.length() > maxCharacters) return false;
+        int utf8Length = value.getBytes(StandardCharsets.UTF_8).length;
+        return utf8Length <= maxCharacters * 3;
+    }
+
+    /** Produces a constant, bounded error envelope while preserving each safe request correlation field. */
+    public static OriginalRecipeListPreviewResponsePacket failClosed(OriginalRecipeListPreviewRequestPacket request) {
+        ResourceLocation dimension = request != null && request.dimensionId() != null
+                && fitsWriteUtf(request.dimensionId().toString(), MAX_RESOURCE_LOCATION_LENGTH)
+                ? request.dimensionId() : FAIL_CLOSED_DIMENSION;
+        BlockPos buildingPos = request != null && request.buildingPos() != null ? request.buildingPos() : BlockPos.ZERO;
+        int colonyId = request == null ? 0 : request.colonyId();
+        int moduleRuntimeId = request == null ? 0 : request.moduleRuntimeId();
+        String moduleKey = request != null && fitsWriteUtf(request.moduleKey(), MAX_MODULE_KEY_LENGTH)
+                ? request.moduleKey() : FAIL_CLOSED_MODULE_KEY;
+        String nonce = request != null && fitsWriteUtf(request.nonce(), MAX_NONCE_LENGTH) ? request.nonce() : FAIL_CLOSED_NONCE;
+        return new OriginalRecipeListPreviewResponsePacket(dimension, colonyId, buildingPos, moduleRuntimeId, moduleKey, nonce,
+                false, FAIL_CLOSED_MESSAGE, 0, 0, List.of());
+    }
+
+    private static long utfBytes(String value, int maxCharacters) {
+        if (!fitsWriteUtf(value, maxCharacters)) throw new ArithmeticException("preview UTF value exceeds encoder limit");
+        int utf8Length = value.getBytes(StandardCharsets.UTF_8).length;
+        return add(varIntBytes(utf8Length), utf8Length);
+    }
+
+    private static int varIntBytes(int value) {
+        if (value < 0) throw new ArithmeticException("negative VarInt length");
+        int bytes = 1;
+        while ((value & ~0x7F) != 0) {
+            bytes++;
+            value >>>= 7;
+        }
+        return bytes;
+    }
+
+    private static long add(long left, long right) {
+        if (right < 0L) throw new ArithmeticException("negative encoded field size");
+        return Math.addExact(left, right);
     }
 
     public int slotCount() { return entries.stream().mapToInt(entry -> entry.slots.size()).sum(); }

@@ -67,10 +67,24 @@ public record OriginalRecipeListPreviewRequestPacket(
 
     private static void respond(ServerPlayer player, OriginalRecipeListPreviewRequestPacket request,
                                 OriginalRecipeListPreviewResponsePacket response) {
-        LearnByAnalogyMod.LOGGER.debug("{} accepted={} dimension={} colony={} building={} moduleRuntimeId={} moduleKey={} nonce={} entries={} slots={} candidates={} truncated={} omitted={} reason={}",
-                LOG_PREFIX, response.success(), request.dimensionId, request.colonyId, request.buildingPos, request.moduleRuntimeId,
-                request.moduleKey, request.nonce, response.entries().size(), response.slotCount(), response.candidateStackCount(),
-                response.truncatedRecordCount(), response.omittedRecordCount(), response.message());
-        ModNetwork.CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), response);
+        long encodedBytes = OriginalRecipeListPreviewResponsePacket.encodedPayloadBytes(response);
+        OriginalRecipeListPreviewResponsePacket safeResponse = response;
+        if (encodedBytes < 0L || encodedBytes > OriginalRecipeListPreviewResponsePacket.MAX_ENCODED_PAYLOAD_BYTES) {
+            safeResponse = OriginalRecipeListPreviewResponsePacket.failClosed(request);
+            long fallbackBytes = OriginalRecipeListPreviewResponsePacket.encodedPayloadBytes(safeResponse);
+            LearnByAnalogyMod.LOGGER.warn("{} failClosed calculatedBytes={} budget={} emittedEntries={} omittedEntries={}",
+                    LOG_PREFIX, encodedBytes, OriginalRecipeListPreviewResponsePacket.MAX_ENCODED_PAYLOAD_BYTES,
+                    response.entries().size(), response.omittedRecordCount());
+            if (fallbackBytes < 0L || fallbackBytes > OriginalRecipeListPreviewResponsePacket.MAX_ENCODED_PAYLOAD_BYTES) {
+                throw new IllegalStateException("bounded preview fail-closed response invariant failed");
+            }
+            encodedBytes = fallbackBytes;
+        }
+        LearnByAnalogyMod.LOGGER.debug("{} accepted={} dimension={} colony={} building={} moduleRuntimeId={} moduleKey={} nonce={} entries={} slots={} candidates={} truncated={} omitted={} reason={} bytes={}",
+                LOG_PREFIX, safeResponse.success(), request.dimensionId, request.colonyId, request.buildingPos, request.moduleRuntimeId,
+                request.moduleKey, request.nonce, safeResponse.entries().size(), safeResponse.slotCount(), safeResponse.candidateStackCount(),
+                safeResponse.truncatedRecordCount(), safeResponse.omittedRecordCount(), safeResponse.message(),
+                encodedBytes);
+        ModNetwork.CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), safeResponse);
     }
 }

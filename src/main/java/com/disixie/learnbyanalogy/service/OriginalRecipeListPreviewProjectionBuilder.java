@@ -26,7 +26,7 @@ public final class OriginalRecipeListPreviewProjectionBuilder {
     ) {
         IRecipeManager recipeManager = IColonyManager.getInstance().getRecipeManager();
         List<OriginalRecipeListPreviewResponsePacket.Entry> entries = new ArrayList<>();
-        int[] globalCandidateBudget = {OriginalRecipeListPreviewResponsePacket.MAX_TOTAL_CANDIDATE_STACKS};
+        int globalCandidateBudget = OriginalRecipeListPreviewResponsePacket.MAX_TOTAL_CANDIDATE_STACKS;
         int truncated = 0;
         int omitted = 0;
         for (DynamicRecipeRecord record : DynamicRecipeSavedData.get(context.level()).listForModule(
@@ -37,14 +37,22 @@ public final class OriginalRecipeListPreviewProjectionBuilder {
             IRecipeStorage storage = recipeManager.getRecipe(token);
             Projection projection = project(record, storage, context.level().getServer().getRecipeManager(), globalCandidateBudget);
             if (projection == null) { omitted++; continue; }
-            if (projection.truncated()) truncated++;
+            List<OriginalRecipeListPreviewResponsePacket.Entry> candidateEntries = new ArrayList<>(entries);
+            candidateEntries.add(projection.entry());
+            int candidateTruncated = truncated + (projection.truncated() ? 1 : 0);
+            if (!OriginalRecipeListPreviewResponsePacket.isTransportSafe(
+                    OriginalRecipeListPreviewResponsePacket.success(request, candidateTruncated, omitted, candidateEntries))) {
+                omitted++;
+                continue;
+            }
+            globalCandidateBudget -= projection.candidateCount();
+            truncated = candidateTruncated;
             entries.add(projection.entry());
             LearnByAnalogyMod.LOGGER.debug("[LBA-50.3.2-SlotMapping] token={} shellInputs={} groups={} mapping={} emittedDynamicSlots={} passthroughFixedSlots={}",
                     record.minecoloniesRecipeToken(), storage.getInput().size(), projection.groupToSlot().length, java.util.Arrays.toString(projection.groupToSlot()),
                     projection.entry().slots().stream().map(OriginalRecipeListPreviewResponsePacket.Slot::displaySlotIndex).toList(), projection.passthroughSlots());
         }
-        return new OriginalRecipeListPreviewResponsePacket(request.dimensionId(), request.colonyId(), request.buildingPos(),
-                request.moduleRuntimeId(), request.moduleKey(), request.nonce(), true, "ok", truncated, omitted, entries);
+        return OriginalRecipeListPreviewResponsePacket.success(request, truncated, omitted, entries);
     }
 
     private static IToken<?> findToken(List<IToken<?>> tokens, String tokenString) {
@@ -54,10 +62,11 @@ public final class OriginalRecipeListPreviewProjectionBuilder {
 
     private static Projection project(
             DynamicRecipeRecord record, IRecipeStorage storage, net.minecraft.world.item.crafting.RecipeManager vanillaRecipeManager,
-            int[] globalCandidateBudget
+            int globalCandidateBudget
     ) {
         if (storage == null || record.minecoloniesRecipeToken() == null || record.minecoloniesRecipeToken().isBlank()
-                || record.minecoloniesRecipeToken().length() > OriginalRecipeListPreviewResponsePacket.MAX_TOKEN_LENGTH) return null;
+                || !OriginalRecipeListPreviewResponsePacket.fitsWriteUtf(record.minecoloniesRecipeToken(),
+                OriginalRecipeListPreviewResponsePacket.MAX_TOKEN_LENGTH)) return null;
         List<DynamicIngredientGroup> groups = record.ingredientGroups();
         if (groups == null || groups.isEmpty() || groups.size() > OriginalRecipeListPreviewResponsePacket.MAX_SLOTS_PER_ENTRY
                 || storage.getInput() == null || storage.getInput().size() != groups.size()) return null;
@@ -75,11 +84,10 @@ public final class OriginalRecipeListPreviewProjectionBuilder {
             }
         }
         int minimum = emittedGroups.size();
-        if (globalCandidateBudget[0] < minimum) return null;
-        int[] allocations = allocate(groups, cycleGroupIds, emittedGroups, globalCandidateBudget[0]);
+        if (globalCandidateBudget < minimum) return null;
+        int[] allocations = allocate(groups, cycleGroupIds, emittedGroups, globalCandidateBudget);
         int allocated = emittedGroups.stream().mapToInt(groupIndex -> allocations[groupIndex]).sum();
         if (allocated < minimum) return null;
-        globalCandidateBudget[0] -= allocated;
         List<OriginalRecipeListPreviewResponsePacket.Slot> slots = new ArrayList<>(emittedGroups.size());
         for (int index : emittedGroups) {
             DynamicIngredientGroup group = groups.get(index);
@@ -92,7 +100,8 @@ public final class OriginalRecipeListPreviewProjectionBuilder {
         }
         boolean truncated = false;
         for (int index : emittedGroups) truncated |= allocations[index] < groups.get(index).candidates().size();
-        return new Projection(new OriginalRecipeListPreviewResponsePacket.Entry(record.minecoloniesRecipeToken(), slots), truncated, groupToSlot, passthroughSlots);
+        return new Projection(new OriginalRecipeListPreviewResponsePacket.Entry(record.minecoloniesRecipeToken(), slots), truncated,
+                allocated, groupToSlot, passthroughSlots);
     }
 
     private static boolean validGroups(List<DynamicIngredientGroup> groups, int[] cycleGroupIds) {
@@ -104,7 +113,8 @@ public final class OriginalRecipeListPreviewProjectionBuilder {
             for (DynamicIngredientCandidate candidate : group.candidates()) {
                 ResourceLocation itemId = candidate == null ? null : candidate.itemId();
                 if (itemId == null || ForgeRegistries.ITEMS.getValue(itemId) == null || candidate.count() < 1
-                        || candidate.count() > OriginalRecipeListPreviewResponsePacket.MAX_DISPLAY_COUNT) return false;
+                        || candidate.count() > OriginalRecipeListPreviewResponsePacket.MAX_DISPLAY_COUNT
+                        || !OriginalRecipeListPreviewResponsePacket.fitsWriteUtf(itemId.toString(), OriginalRecipeListPreviewResponsePacket.MAX_STRING_LENGTH)) return false;
             }
         }
         return true;
@@ -138,5 +148,6 @@ public final class OriginalRecipeListPreviewProjectionBuilder {
         if (ids[index] < 0) return List.of(index);
         List<Integer> result = new ArrayList<>(); for (int i = 0; i < ids.length; i++) if (ids[i] == ids[index]) result.add(i); return result;
     }
-    private record Projection(OriginalRecipeListPreviewResponsePacket.Entry entry, boolean truncated, int[] groupToSlot, List<Integer> passthroughSlots) { }
+    private record Projection(OriginalRecipeListPreviewResponsePacket.Entry entry, boolean truncated, int candidateCount,
+                              int[] groupToSlot, List<Integer> passthroughSlots) { }
 }
