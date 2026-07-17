@@ -1,6 +1,7 @@
 package com.disixie.learnbyanalogy.network;
 
 import com.disixie.learnbyanalogy.client.screen.RecipeListClientHandler;
+import io.netty.handler.codec.DecoderException;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.fml.DistExecutor;
@@ -49,7 +50,11 @@ public record RecipeListResponsePacket(
         int totalMatchedCount = buffer.readInt();
         boolean hasPreviousPage = buffer.readBoolean();
         boolean hasNextPage = buffer.readBoolean();
-        int entryCount = Math.min(buffer.readInt(), MAX_ENTRIES);
+        int entryCount = buffer.readInt();
+        if (entryCount < 0 || entryCount > MAX_ENTRIES) {
+            throw new DecoderException("RecipeListResponsePacket entryCount " + entryCount
+                    + " is outside accepted range 0 through " + MAX_ENTRIES);
+        }
         List<Entry> entries = new ArrayList<>(entryCount);
         for (int i = 0; i < entryCount; i++) {
             entries.add(new Entry(
