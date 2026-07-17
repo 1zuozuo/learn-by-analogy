@@ -4,6 +4,7 @@ import com.disixie.learnbyanalogy.client.screen.LearnedRecipeListClientHandler;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Supplier;
+import io.netty.handler.codec.DecoderException;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.fml.DistExecutor;
@@ -35,7 +36,11 @@ public record LearnedRecipeListResponsePacket(int totalRecordCount, List<Entry> 
 
     public static LearnedRecipeListResponsePacket decode(FriendlyByteBuf buffer) {
         int total = buffer.readInt();
-        int entryCount = Math.min(buffer.readInt(), MAX_ENTRIES);
+        int entryCount = buffer.readInt();
+        if (entryCount < 0 || entryCount > MAX_ENTRIES) {
+            throw new DecoderException("LearnedRecipeListResponsePacket entryCount " + entryCount
+                    + " is outside accepted range 0.." + MAX_ENTRIES);
+        }
         List<Entry> entries = new ArrayList<>(entryCount);
         for (int index = 0; index < entryCount; index++) {
             entries.add(new Entry(buffer.readUtf(MAX_STRING_LENGTH), buffer.readUtf(MAX_STRING_LENGTH), buffer.readInt(),
