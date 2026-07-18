@@ -28,6 +28,7 @@ import net.minecraftforge.registries.ForgeRegistries;
 public final class DynamicRecipeFamilyResolver {
     private static final String FAMILY_LOG_PREFIX = "[LearnByAnalogy][RecipeFamily]";
     private static final String REJECT_LOG_PREFIX = "[LearnByAnalogy][RecipeFamilyReject]";
+    private static final String REJECT_LOG_MESSAGE = REJECT_LOG_PREFIX + " baseRecipeId={} candidate={} reason={}";
 
     private DynamicRecipeFamilyResolver() {
     }
@@ -88,7 +89,7 @@ public final class DynamicRecipeFamilyResolver {
             String rejection = rejectionReason(baseRecipe, candidate, registryAccess, baseIngredients);
             if (rejection != null) {
                 rejected.put(candidate.getId(), rejection);
-                rejectLog("baseRecipeId={} candidate={} reason={}", baseRecipe.getId(), candidate.getId(), rejection);
+                rejectLog(baseRecipe.getId(), candidate.getId(), rejection);
                 continue;
             }
 
@@ -96,7 +97,7 @@ public final class DynamicRecipeFamilyResolver {
             String mergeRejection = mergeCandidate(groups, candidateIngredients);
             if (mergeRejection != null) {
                 rejected.put(candidate.getId(), mergeRejection);
-                rejectLog("baseRecipeId={} candidate={} reason={}", baseRecipe.getId(), candidate.getId(), mergeRejection);
+                rejectLog(baseRecipe.getId(), candidate.getId(), mergeRejection);
                 continue;
             }
             acceptedRecipes.add(candidate);
@@ -317,22 +318,23 @@ public final class DynamicRecipeFamilyResolver {
         ResourceLocation outputId = ForgeRegistries.ITEMS.getKey(output.getItem());
         int candidateCount = groups.stream().mapToInt(group -> group.candidates().size()).sum();
         LearnByAnalogyMod.LOGGER.info(
-                FAMILY_LOG_PREFIX + " baseRecipeId={} canonicalRecipeId={} output={}x{} accepted={} rejected={} mergedGroupCount={} candidateCount={}",
+                FAMILY_LOG_PREFIX + " baseRecipeId={} canonicalRecipeId={} output={}x{} candidatesChecked={} acceptedCount={} rejectedCount={} mergedGroupCount={} candidateCount={}",
                 baseRecipe.getId(),
                 canonicalRecipe.getId(),
                 outputId,
                 output.getCount(),
-                accepted,
-                rejected.entrySet().stream()
-                        .map(entry -> entry.getKey() + ":" + entry.getValue())
-                        .toList(),
+                accepted.size() + rejected.size(),
+                accepted.size(),
+                rejected.size(),
                 groups.size(),
                 candidateCount
         );
     }
 
-    private static void rejectLog(String message, Object... arguments) {
-        LearnByAnalogyMod.LOGGER.info(REJECT_LOG_PREFIX + " " + message, arguments);
+    private static void rejectLog(Object baseRecipeId, Object candidateId, String rejection) {
+        if (LearnByAnalogyMod.LOGGER.isTraceEnabled()) {
+            LearnByAnalogyMod.LOGGER.trace(REJECT_LOG_MESSAGE, baseRecipeId, candidateId, rejection);
+        }
     }
 
     private record PendingMerge(int groupIndex, NormalizedIngredient ingredient) {
