@@ -143,6 +143,91 @@ public record DynamicRecipeRecord(
         );
     }
 
+    static DynamicRecipeRecord loadValidated(CompoundTag tag, DynamicRecipeSavedDataValidation validation) {
+        String dimensionIdText = requiredString(tag, DIMENSION_ID);
+        String moduleKey = requiredString(tag, MODULE_KEY);
+        String token = requiredString(tag, TOKEN);
+        String originalRecipeIdText = requiredString(tag, ORIGINAL_RECIPE_ID);
+        String primaryOutputItemIdText = requiredString(tag, PRIMARY_OUTPUT_ITEM_ID);
+        if (dimensionIdText == null || moduleKey == null || token == null || originalRecipeIdText == null
+                || primaryOutputItemIdText == null) {
+            return null;
+        }
+
+        ResourceLocation dimensionId = parseResourceLocation(dimensionIdText);
+        ResourceLocation originalRecipeId = parseResourceLocation(originalRecipeIdText);
+        ResourceLocation primaryOutputItemId = parseResourceLocation(primaryOutputItemIdText);
+        int colonyId = tag.getInt(COLONY_ID);
+        int moduleRuntimeId = tag.getInt(MODULE_RUNTIME_ID);
+        int primaryOutputCount = tag.getInt(PRIMARY_OUTPUT_COUNT);
+        int gridSize = tag.getInt(GRID_SIZE);
+        if (dimensionId == null || originalRecipeId == null || primaryOutputItemId == null || colonyId <= 0
+                || moduleRuntimeId <= 0 || primaryOutputCount <= 0 || (gridSize != 2 && gridSize != 3)) {
+            return null;
+        }
+
+        List<DynamicIngredientGroup> groups = new ArrayList<>();
+        ListTag groupTags = tag.getList(INGREDIENT_GROUPS, Tag.TAG_COMPOUND);
+        for (int index = 0; index < groupTags.size(); index++) {
+            DynamicIngredientGroup group = DynamicIngredientGroup.loadValidated(groupTags.getCompound(index), validation);
+            if (group == null) {
+                continue;
+            }
+            if (hasSlotIndex(groups, group.slotIndex())) {
+                validation.duplicateWarning();
+            }
+            groups.add(group);
+        }
+        if (groups.isEmpty()) {
+            return null;
+        }
+
+        return new DynamicRecipeRecord(
+                tag.getInt(SCHEMA_VERSION),
+                dimensionId,
+                colonyId,
+                new BlockPos(tag.getInt(BUILDING_X), tag.getInt(BUILDING_Y), tag.getInt(BUILDING_Z)),
+                moduleRuntimeId,
+                moduleKey,
+                token,
+                tag.getCompound(TOKEN_NBT),
+                tag.getString(TOKEN_UUID),
+                originalRecipeId,
+                primaryOutputItemId,
+                primaryOutputCount,
+                tag.getString(PRIMARY_OUTPUT_DISPLAY_NAME),
+                gridSize,
+                groups,
+                tag.getLong(CREATED_GAME_TIME),
+                tag.getLong(UPDATED_GAME_TIME)
+        );
+    }
+
+    private static String requiredString(CompoundTag tag, String key) {
+        if (!tag.contains(key, Tag.TAG_STRING)) {
+            return null;
+        }
+        String value = tag.getString(key);
+        return value.isBlank() ? null : value;
+    }
+
+    private static ResourceLocation parseResourceLocation(String value) {
+        try {
+            return new ResourceLocation(value);
+        } catch (RuntimeException exception) {
+            return null;
+        }
+    }
+
+    private static boolean hasSlotIndex(List<DynamicIngredientGroup> groups, int slotIndex) {
+        for (DynamicIngredientGroup group : groups) {
+            if (group.slotIndex() == slotIndex) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public static String key(
             ResourceLocation dimensionId,
             int colonyId,

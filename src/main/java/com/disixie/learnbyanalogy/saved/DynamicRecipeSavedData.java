@@ -23,7 +23,6 @@ public class DynamicRecipeSavedData extends SavedData {
     private static final String LOG_PREFIX = "[LearnByAnalogy][SavedData]";
     private static final String SCHEMA_VERSION = "schemaVersion";
     private static final String RECORDS = "records";
-    private static final AtomicBoolean BAD_RECORD_WARNING_LOGGED = new AtomicBoolean();
     private static final AtomicBoolean SERIALIZATION_WARNING_LOGGED = new AtomicBoolean();
     private static final AtomicBoolean INDEX_RECOVERY_WARNING_LOGGED = new AtomicBoolean();
 
@@ -51,34 +50,31 @@ public class DynamicRecipeSavedData extends SavedData {
 
     public static DynamicRecipeSavedData load(CompoundTag tag) {
         DynamicRecipeSavedData data = new DynamicRecipeSavedData();
-        int schemaVersion = tag.getInt(SCHEMA_VERSION);
         ListTag recordTags = tag.getList(RECORDS, Tag.TAG_COMPOUND);
-        int skippedRecords = 0;
-        int firstSkippedIndex = -1;
-        String firstFailureType = "";
+        DynamicRecipeSavedDataValidation validation = new DynamicRecipeSavedDataValidation();
         for (int index = 0; index < recordTags.size(); index++) {
+            validation.recordSeen();
             try {
-                DynamicRecipeRecord record = DynamicRecipeRecord.load(recordTags.getCompound(index));
-                data.records.add(record);
-                data.indexRecord(record, data.records.size() - 1);
-            } catch (RuntimeException exception) {
-                skippedRecords++;
-                if (firstSkippedIndex < 0) {
-                    firstSkippedIndex = index;
-                    firstFailureType = exception.getClass().getName();
+                DynamicRecipeRecord record = DynamicRecipeRecord.loadValidated(recordTags.getCompound(index), validation);
+                if (record == null) {
+                    validation.recordSkipped();
+                    continue;
                 }
+                if (data.exactRecordIndexes.containsKey(ExactRecordKey.from(record))) {
+                    validation.duplicateWarning();
+                }
+                if (data.stableRecordIndexes.containsKey(StableRecordKey.from(record))) {
+                    validation.duplicateWarning();
+                }
+                data.indexRecord(record, data.records.size());
+                data.records.add(record);
+                validation.recordAccepted();
+            } catch (RuntimeException exception) {
+                validation.recordSkipped();
+                validation.recordException();
             }
         }
-        if (skippedRecords > 0 && BAD_RECORD_WARNING_LOGGED.compareAndSet(false, true)) {
-            LearnByAnalogyMod.LOGGER.warn(LOG_PREFIX + " bad records skipped count={} firstIndex={} schemaVersion={} firstType={}",
-                    skippedRecords,
-                    firstSkippedIndex,
-                    schemaVersion,
-                    firstFailureType);
-        }
-        if (LearnByAnalogyMod.LOGGER.isDebugEnabled()) {
-            log("load recordsLoadedCount={} schemaVersion={}", data.records.size(), schemaVersion);
-        }
+        validation.logSummary();
         return data;
     }
 

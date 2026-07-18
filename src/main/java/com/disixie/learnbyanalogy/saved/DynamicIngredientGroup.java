@@ -40,4 +40,46 @@ public record DynamicIngredientGroup(int slotIndex, int requiredCount, List<Dyna
                 candidates
         );
     }
+
+    static DynamicIngredientGroup loadValidated(CompoundTag tag, DynamicRecipeSavedDataValidation validation) {
+        validation.groupSeen();
+        int slotIndex = tag.getInt(SLOT_INDEX);
+        if (slotIndex < 0) {
+            validation.groupDropped();
+            return null;
+        }
+
+        List<DynamicIngredientCandidate> candidates = new ArrayList<>();
+        ListTag candidateTags = tag.getList(CANDIDATES, Tag.TAG_COMPOUND);
+        for (int index = 0; index < candidateTags.size(); index++) {
+            DynamicIngredientCandidate candidate = DynamicIngredientCandidate.loadValidated(
+                    candidateTags.getCompound(index), validation);
+            if (candidate == null) {
+                continue;
+            }
+            if (hasItemId(candidates, candidate.itemId())) {
+                validation.duplicateWarning();
+            }
+            candidates.add(candidate);
+        }
+        if (candidates.isEmpty()) {
+            validation.groupDropped();
+            return null;
+        }
+
+        return new DynamicIngredientGroup(
+                slotIndex,
+                validation.normalizePositiveCount(tag.getInt(REQUIRED_COUNT)),
+                candidates
+        );
+    }
+
+    private static boolean hasItemId(List<DynamicIngredientCandidate> candidates, net.minecraft.resources.ResourceLocation itemId) {
+        for (DynamicIngredientCandidate candidate : candidates) {
+            if (candidate.itemId().equals(itemId)) {
+                return true;
+            }
+        }
+        return false;
+    }
 }
