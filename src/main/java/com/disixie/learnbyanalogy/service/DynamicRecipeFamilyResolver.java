@@ -127,7 +127,7 @@ public final class DynamicRecipeFamilyResolver {
         logSummary(baseRecipe, canonicalRecipe, registryAccess, acceptedIds, rejected, ingredientGroups);
         for (ResourceLocation acceptedId : acceptedIds) {
             if (!acceptedId.equals(canonicalRecipe.getId())) {
-                LearnByAnalogyMod.LOGGER.info(
+                LearnByAnalogyMod.LOGGER.trace(
                         "[LearnByAnalogy][RecipeFamilyAlias] baseRecipeId={} aliasRecipeId={} canonicalRecipeId={}",
                         baseRecipe.getId(),
                         acceptedId,
