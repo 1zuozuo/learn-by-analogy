@@ -20,6 +20,13 @@ public final class ClientButtonEligibility {
         STATES.put(selector(dimensionId, colonyId, buildingPos, moduleRuntimeId, moduleKey), eligible);
     }
 
+    /** Clears the prior client session's selector states without changing lookup semantics. */
+    public static int clearSessionState() {
+        int clearedEntries = STATES.size();
+        STATES.clear();
+        return clearedEntries;
+    }
+
     public static Boolean get(String selector) {
         return STATES.get(selector);
     }

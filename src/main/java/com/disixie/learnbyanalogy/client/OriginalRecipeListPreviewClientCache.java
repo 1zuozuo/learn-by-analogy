@@ -20,6 +20,13 @@ public final class OriginalRecipeListPreviewClientCache {
         return active;
     }
 
+    /** Clears all state associated with the prior client session without issuing any request. */
+    public static boolean clearSessionState() {
+        boolean hadActiveState = active != null;
+        active = null;
+        return hadActiveState;
+    }
+
     public static void accept(OriginalRecipeListPreviewResponsePacket packet) {
         if (active == null || !active.matches(packet)) return;
         if (!packet.success()) {
