@@ -28,7 +28,7 @@ public final class LearnedRecipeListRequestScheduler {
         PlayerState playerState = serverState.players.get(playerId);
         PendingRequest request = PendingRequest.from(packet);
         if (playerState == null || serverState.currentTick - playerState.lastExecutionTick >= INTERVAL_TICKS) {
-            if (LearnedRecipeListRequestPacket.executeScheduled(server, player, request.containerId(), false)) {
+            if (LearnedRecipeListRequestPacket.executeScheduled(server, player, request.containerId(), request.requestId(), false)) {
                 serverState.players.put(playerId, new PlayerState(serverState.currentTick));
             } else {
                 serverState.players.remove(playerId);
@@ -64,7 +64,7 @@ public final class LearnedRecipeListRequestScheduler {
             playerState.pending = null;
             ServerPlayer player = server.getPlayerList().getPlayer(entry.getKey());
             if (player == null
-                    || !LearnedRecipeListRequestPacket.executeScheduled(server, player, pending.containerId(), true)) {
+                    || !LearnedRecipeListRequestPacket.executeScheduled(server, player, pending.containerId(), pending.requestId(), true)) {
                 iterator.remove();
                 continue;
             }
@@ -94,9 +94,9 @@ public final class LearnedRecipeListRequestScheduler {
         }
     }
 
-    private record PendingRequest(int containerId) {
+    private record PendingRequest(int containerId, long requestId) {
         private static PendingRequest from(LearnedRecipeListRequestPacket packet) {
-            return new PendingRequest(packet.containerId());
+            return new PendingRequest(packet.containerId(), packet.requestId());
         }
     }
 

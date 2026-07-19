@@ -10,6 +10,8 @@ public final class LearnedRecipeListClientHandler {
     public static void handle(LearnedRecipeListResponsePacket packet) {
         if (Minecraft.getInstance().screen instanceof AnalogyTeachingScreen screen) {
             screen.applyLearnedRecipeList(packet);
+        } else {
+            AnalogyTeachingScreen.logNoActiveScreenCorrelationDrop("LEARNED_LIST", packet.containerId(), packet.requestId());
         }
     }
 }

@@ -11,7 +11,7 @@ import net.minecraftforge.fml.DistExecutor;
 import net.minecraftforge.network.NetworkEvent;
 
 /** Immutable client snapshot. It carries display fields only and never mutates SavedData. */
-public record LearnedRecipeListResponsePacket(int totalRecordCount, List<Entry> entries) {
+public record LearnedRecipeListResponsePacket(int containerId, long requestId, int totalRecordCount, List<Entry> entries) {
     static final int MAX_ENTRIES = 64;
     private static final int MAX_STRING_LENGTH = 256;
     private static final int MAX_SELECTOR_LENGTH = 1024;
@@ -22,6 +22,8 @@ public record LearnedRecipeListResponsePacket(int totalRecordCount, List<Entry> 
     }
 
     public static void encode(LearnedRecipeListResponsePacket packet, FriendlyByteBuf buffer) {
+        buffer.writeInt(packet.containerId);
+        buffer.writeLong(packet.requestId);
         buffer.writeInt(packet.totalRecordCount);
         buffer.writeInt(packet.entries.size());
         for (Entry entry : packet.entries) {
@@ -35,6 +37,8 @@ public record LearnedRecipeListResponsePacket(int totalRecordCount, List<Entry> 
     }
 
     public static LearnedRecipeListResponsePacket decode(FriendlyByteBuf buffer) {
+        int containerId = buffer.readInt();
+        long requestId = buffer.readLong();
         int total = buffer.readInt();
         int entryCount = buffer.readInt();
         if (entryCount < 0 || entryCount > MAX_ENTRIES) {
@@ -46,7 +50,7 @@ public record LearnedRecipeListResponsePacket(int totalRecordCount, List<Entry> 
             entries.add(new Entry(buffer.readUtf(MAX_STRING_LENGTH), buffer.readUtf(MAX_STRING_LENGTH), buffer.readInt(),
                     buffer.readUtf(MAX_STRING_LENGTH), buffer.readInt(), buffer.readUtf(MAX_SELECTOR_LENGTH)));
         }
-        return new LearnedRecipeListResponsePacket(total, entries);
+        return new LearnedRecipeListResponsePacket(containerId, requestId, total, entries);
     }
 
     public static void handle(LearnedRecipeListResponsePacket packet, Supplier<NetworkEvent.Context> context) {

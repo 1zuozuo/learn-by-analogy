@@ -12,6 +12,8 @@ import java.util.List;
 import java.util.function.Supplier;
 
 public record RecipeListResponsePacket(
+        int containerId,
+        long requestId,
         int page,
         int pageSize,
         int totalMatchedCount,
@@ -30,6 +32,8 @@ public record RecipeListResponsePacket(
     }
 
     public static void encode(RecipeListResponsePacket packet, FriendlyByteBuf buffer) {
+        buffer.writeInt(packet.containerId);
+        buffer.writeLong(packet.requestId);
         buffer.writeInt(packet.page);
         buffer.writeInt(packet.pageSize);
         buffer.writeInt(packet.totalMatchedCount);
@@ -45,6 +49,8 @@ public record RecipeListResponsePacket(
     }
 
     public static RecipeListResponsePacket decode(FriendlyByteBuf buffer) {
+        int containerId = buffer.readInt();
+        long requestId = buffer.readLong();
         int page = buffer.readInt();
         int pageSize = buffer.readInt();
         int totalMatchedCount = buffer.readInt();
@@ -64,7 +70,8 @@ public record RecipeListResponsePacket(
                     buffer.readInt()
             ));
         }
-        return new RecipeListResponsePacket(page, pageSize, totalMatchedCount, hasPreviousPage, hasNextPage, entries);
+        return new RecipeListResponsePacket(containerId, requestId, page, pageSize, totalMatchedCount, hasPreviousPage,
+                hasNextPage, entries);
     }
 
     public static void handle(RecipeListResponsePacket packet, Supplier<NetworkEvent.Context> context) {

@@ -22,7 +22,7 @@ import java.util.Optional;
 
 public final class ModNetwork {
     // Round 50.2 adds server-authoritative display-only linked-cycle metadata to the detail response wire format.
-    private static final String PROTOCOL_VERSION = "6";
+    private static final String PROTOCOL_VERSION = "7";
 
     public static String protocolVersion() {
         return PROTOCOL_VERSION;

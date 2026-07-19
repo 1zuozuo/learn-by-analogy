@@ -16,6 +16,8 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
@@ -43,6 +45,9 @@ public class AnalogyTeachingScreen extends AbstractContainerScreen<AnalogyTeachi
     private static final int ROW_HOVER = 0xDFFFEFCC;
     private static final Set<String> LOGGED_LAYOUT_SIGNATURES = new LinkedHashSet<>();
     private static final int MAX_LAYOUT_SIGNATURES = 32;
+    private static final AtomicLong NEXT_CLIENT_REQUEST_ID = new AtomicLong(1L);
+    private static final AtomicInteger CORRELATION_LOG_COUNT = new AtomicInteger();
+    private static final int MAX_CORRELATION_LOGS = 64;
 
     private enum ScreenState { LIST, DETAIL_LOADING, DETAIL_READY, DETAIL_ERROR }
 
@@ -56,6 +61,8 @@ public class AnalogyTeachingScreen extends AbstractContainerScreen<AnalogyTeachi
     private boolean hasNextPage;
     private int learnedRecordCount;
     private int learnedRecipePage;
+    private long latestSearchRequestId = Long.MIN_VALUE;
+    private long latestLearnedRecipeListRequestId = Long.MIN_VALUE;
     private String currentSearchText = "";
     private ScreenState screenState = ScreenState.LIST;
     private String selectedSelector = "";
@@ -140,6 +147,15 @@ public class AnalogyTeachingScreen extends AbstractContainerScreen<AnalogyTeachi
     }
 
     public void applyRecipeList(RecipeListResponsePacket packet) {
+        if (packet.containerId() != menu.containerId) {
+            logCorrelation("SEARCH", packet.containerId(), packet.requestId(), "DROP", "CONTAINER_MISMATCH");
+            return;
+        }
+        if (packet.requestId() != latestSearchRequestId) {
+            logCorrelation("SEARCH", packet.containerId(), packet.requestId(), "DROP", "REQUEST_ID_MISMATCH");
+            return;
+        }
+        logCorrelation("SEARCH", packet.containerId(), packet.requestId(), "ACCEPT", "MATCH");
         page = packet.page();
         totalMatchedCount = packet.totalMatchedCount();
         hasPreviousPage = packet.hasPreviousPage();
@@ -154,6 +170,15 @@ public class AnalogyTeachingScreen extends AbstractContainerScreen<AnalogyTeachi
     }
 
     public void applyLearnedRecipeList(LearnedRecipeListResponsePacket packet) {
+        if (packet.containerId() != menu.containerId) {
+            logCorrelation("LEARNED_LIST", packet.containerId(), packet.requestId(), "DROP", "CONTAINER_MISMATCH");
+            return;
+        }
+        if (packet.requestId() != latestLearnedRecipeListRequestId) {
+            logCorrelation("LEARNED_LIST", packet.containerId(), packet.requestId(), "DROP", "REQUEST_ID_MISMATCH");
+            return;
+        }
+        logCorrelation("LEARNED_LIST", packet.containerId(), packet.requestId(), "ACCEPT", "MATCH");
         learnedRecordCount = packet.totalRecordCount();
         learnedEntries.clear();
         learnedEntries.addAll(packet.entries());
@@ -514,11 +539,32 @@ public class AnalogyTeachingScreen extends AbstractContainerScreen<AnalogyTeachi
 
     private void requestPage(int requestedPage) {
         int clampedPage = Math.max(0, Math.min(requestedPage, Math.max(0, searchTotalPages() - 1)));
-        ModNetwork.CHANNEL.sendToServer(new RecipeSearchRequestPacket(menu.containerId, clampedPage, layout.searchRowsPerPage(), currentSearchText));
+        long requestId = nextClientRequestId();
+        latestSearchRequestId = requestId;
+        ModNetwork.CHANNEL.sendToServer(new RecipeSearchRequestPacket(menu.containerId, requestId, clampedPage, layout.searchRowsPerPage(), currentSearchText));
     }
 
     private void requestLearnedRecipeList() {
-        ModNetwork.CHANNEL.sendToServer(new LearnedRecipeListRequestPacket(menu.containerId));
+        long requestId = nextClientRequestId();
+        latestLearnedRecipeListRequestId = requestId;
+        ModNetwork.CHANNEL.sendToServer(new LearnedRecipeListRequestPacket(menu.containerId, requestId));
+    }
+
+    private static long nextClientRequestId() {
+        return NEXT_CLIENT_REQUEST_ID.getAndIncrement();
+    }
+
+    public static void logNoActiveScreenCorrelationDrop(String channel, int containerId, long requestId) {
+        logCorrelation(channel, containerId, requestId, "DROP", "NO_ACTIVE_SCREEN");
+    }
+
+    private static void logCorrelation(String channel, int containerId, long requestId, String decision, String reason) {
+        if (CORRELATION_LOG_COUNT.getAndIncrement() >= MAX_CORRELATION_LOGS) {
+            return;
+        }
+        LearnByAnalogyMod.LOGGER.debug(
+                "[LBA-P3-02-Correlation] channel={} containerId={} requestId={} decision={} reason={}",
+                channel, containerId, requestId, decision, reason);
     }
 
     private void runSearch() {

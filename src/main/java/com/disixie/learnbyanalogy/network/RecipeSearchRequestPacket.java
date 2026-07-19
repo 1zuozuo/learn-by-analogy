@@ -22,7 +22,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.function.Supplier;
 
-public record RecipeSearchRequestPacket(int containerId, int page, int pageSize, String searchText) {
+public record RecipeSearchRequestPacket(int containerId, long requestId, int page, int pageSize, String searchText) {
     private static final String LOG_PREFIX = "[LearnByAnalogy][RecipeSearch]";
     private static final int MAX_PAGE_SIZE = 20;
     private static final int DEFAULT_PAGE_SIZE = 20;
@@ -36,6 +36,7 @@ public record RecipeSearchRequestPacket(int containerId, int page, int pageSize,
 
     public static void encode(RecipeSearchRequestPacket packet, FriendlyByteBuf buffer) {
         buffer.writeInt(packet.containerId);
+        buffer.writeLong(packet.requestId);
         buffer.writeInt(packet.page);
         buffer.writeInt(packet.pageSize);
         buffer.writeUtf(packet.searchText, MAX_SEARCH_LENGTH);
@@ -44,6 +45,7 @@ public record RecipeSearchRequestPacket(int containerId, int page, int pageSize,
     public static RecipeSearchRequestPacket decode(FriendlyByteBuf buffer) {
         return new RecipeSearchRequestPacket(
                 buffer.readInt(),
+                buffer.readLong(),
                 buffer.readInt(),
                 buffer.readInt(),
                 buffer.readUtf(MAX_SEARCH_LENGTH)
@@ -130,7 +132,8 @@ public record RecipeSearchRequestPacket(int containerId, int page, int pageSize,
                 total,
                 pageEntries.size());
 
-        return new RecipeListResponsePacket(actualPage, packet.pageSize(), total, hasPrevious, hasNext, pageEntries);
+        return new RecipeListResponsePacket(packet.containerId(), packet.requestId(), actualPage, packet.pageSize(), total,
+                hasPrevious, hasNext, pageEntries);
     }
 
     private static RecipeListResponsePacket.Entry toEntry(ServerPlayer sender, CraftingRecipe recipe) {

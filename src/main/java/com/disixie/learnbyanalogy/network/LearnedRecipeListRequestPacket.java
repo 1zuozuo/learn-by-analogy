@@ -22,15 +22,16 @@ import net.minecraftforge.network.NetworkEvent;
 import net.minecraftforge.network.PacketDistributor;
 
 /** Requests a read-only snapshot of records belonging to the open teaching menu's exact module. */
-public record LearnedRecipeListRequestPacket(int containerId) {
+public record LearnedRecipeListRequestPacket(int containerId, long requestId) {
     private static final String LOG_PREFIX = "[LearnByAnalogy][ListSync]";
 
     public static void encode(LearnedRecipeListRequestPacket packet, FriendlyByteBuf buffer) {
         buffer.writeInt(packet.containerId);
+        buffer.writeLong(packet.requestId);
     }
 
     public static LearnedRecipeListRequestPacket decode(FriendlyByteBuf buffer) {
-        return new LearnedRecipeListRequestPacket(buffer.readInt());
+        return new LearnedRecipeListRequestPacket(buffer.readInt(), buffer.readLong());
     }
 
     public static void handle(LearnedRecipeListRequestPacket packet, Supplier<NetworkEvent.Context> context) {
@@ -55,6 +56,7 @@ public record LearnedRecipeListRequestPacket(int containerId) {
             MinecraftServer expectedServer,
             ServerPlayer sender,
             int expectedContainerId,
+            long expectedRequestId,
             boolean delayed
     ) {
         if (sender.getServer() != expectedServer
@@ -98,7 +100,8 @@ public record LearnedRecipeListRequestPacket(int containerId) {
         List<LearnedRecipeListResponsePacket.Entry> entries = activeRecords.subList(0, entryCount).stream()
                 .map(LearnedRecipeListRequestPacket::toEntry)
                 .toList();
-        LearnedRecipeListResponsePacket response = new LearnedRecipeListResponsePacket(activeRecordCount, entries);
+        LearnedRecipeListResponsePacket response = new LearnedRecipeListResponsePacket(expectedContainerId, expectedRequestId,
+                activeRecordCount, entries);
         LearnByAnalogyMod.LOGGER.info(
                 "{} result=success player={} colonyId={} dimension={} buildingPos={} moduleRuntimeId={} moduleKey={} scoped={} active={} visible={} staleFiltered={}",
                 LOG_PREFIX, sender.getGameProfile().getName(), menu.getColonyId(), menu.getDimensionId(),

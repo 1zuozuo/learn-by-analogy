@@ -121,13 +121,13 @@ public final class RecipeSearchRequestScheduler {
         }
     }
 
-    private record PendingRequest(int containerId, int page, int pageSize, String searchText) {
+    private record PendingRequest(int containerId, long requestId, int page, int pageSize, String searchText) {
         private static PendingRequest from(RecipeSearchRequestPacket packet) {
-            return new PendingRequest(packet.containerId(), packet.page(), packet.pageSize(), packet.searchText());
+            return new PendingRequest(packet.containerId(), packet.requestId(), packet.page(), packet.pageSize(), packet.searchText());
         }
 
         private RecipeSearchRequestPacket toPacket() {
-            return new RecipeSearchRequestPacket(containerId, page, pageSize, searchText);
+            return new RecipeSearchRequestPacket(containerId, requestId, page, pageSize, searchText);
         }
     }
 
