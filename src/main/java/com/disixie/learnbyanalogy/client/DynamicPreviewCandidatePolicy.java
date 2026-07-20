@@ -1,6 +1,7 @@
 package com.disixie.learnbyanalogy.client;
 
 import com.disixie.learnbyanalogy.LearnByAnalogyMod;
+import com.disixie.learnbyanalogy.registry.ModNetwork;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -55,9 +56,9 @@ public final class DynamicPreviewCandidatePolicy {
             if (LOGGED_SIGNATURES.size() >= MAX_VERIFICATION_LINES || !LOGGED_SIGNATURES.add(signature)) return;
         }
         LearnByAnalogyMod.LOGGER.debug(
-                "[LBA-50.3.3R3-PreviewFilter] surface={} token={} displaySlotIndex={} cycleGroupId={} fullCandidateCount={} previewCandidateCount={} suppressedCandidateCount={} suppressedRegistryIds={} selectedPreviewItem={} requiredCount={} protocol=6",
+                "[LBA-50.3.3R3-PreviewFilter] surface={} token={} displaySlotIndex={} cycleGroupId={} fullCandidateCount={} previewCandidateCount={} suppressedCandidateCount={} suppressedRegistryIds={} selectedPreviewItem={} requiredCount={} protocol={}",
                 surface, token, displaySlotIndex, cycleGroupId, fullCandidateCount, view.candidates().size(),
-                view.suppressedItemIds().size(), view.suppressedItemIds(), selectedPreviewItem, requiredCount);
+                view.suppressedItemIds().size(), view.suppressedItemIds(), selectedPreviewItem, requiredCount, ModNetwork.protocolVersion());
     }
 
     public record CandidateView<T>(List<T> candidates, List<String> suppressedItemIds) {

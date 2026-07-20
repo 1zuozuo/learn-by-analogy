@@ -260,9 +260,9 @@ public abstract class WindowListRecipesMixin {
             if (NATIVE_BUTTON_LOGGED.size() >= MAX_NATIVE_BUTTON_LOGS || !NATIVE_BUTTON_LOGGED.add(signature)) return;
         }
         LearnByAnalogyMod.LOGGER.debug(
-                "[LBA-50.4.1R1-NativeButtonText] class={} id={} label={} x={} y={} width={} height={} textColor=0x{} visible={} enabled={} eligibility={} textConfig=setColors+setTextRenderBox textRenderBox={}x{} protocol=6",
+                "[LBA-50.4.1R1-NativeButtonText] class={} id={} label={} x={} y={} width={} height={} textColor=0x{} visible={} enabled={} eligibility={} textConfig=setColors+setTextRenderBox textRenderBox={}x{} protocol={}",
                 button.getClass().getName(), button.getID(), button.getTextAsString(), button.getX(), button.getY(),
                 button.getWidth(), button.getHeight(), Integer.toHexString(button.getTextColor()), button.shouldDraw(), button.isEnabled(),
-                eligibility, BUTTON_WIDTH, BUTTON_HEIGHT);
+                eligibility, BUTTON_WIDTH, BUTTON_HEIGHT, ModNetwork.protocolVersion());
     }
 }

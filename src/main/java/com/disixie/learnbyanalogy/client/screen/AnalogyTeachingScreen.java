@@ -679,8 +679,8 @@ public class AnalogyTeachingScreen extends AbstractContainerScreen<AnalogyTeachi
                 ? 5 + teachButtons.size() + learnedViewButtons.size()
                 : 1 + (detailTotalPages() > 1 ? 2 : 0);
         LearnByAnalogyMod.LOGGER.debug(
-                "[LBA-50.4.2R3-TextLineFix] state={} layoutMode={} buttonCount={} buttonTextShadow=false separatorAvoidsButtonColumn=true protocol=6",
-                screenState == ScreenState.LIST ? "LIST" : "DETAIL", layout.mode(), buttonCount);
+                "[LBA-50.4.2R3-TextLineFix] state={} layoutMode={} buttonCount={} buttonTextShadow=false separatorAvoidsButtonColumn=true protocol={}",
+                screenState == ScreenState.LIST ? "LIST" : "DETAIL", layout.mode(), buttonCount, ModNetwork.protocolVersion());
     }
 
     private LearnedRecipeDetailResponsePacket.Candidate currentCandidate(LearnedRecipeDetailResponsePacket.Group group) {
