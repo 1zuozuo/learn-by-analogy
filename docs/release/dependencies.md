@@ -8,12 +8,6 @@ The source repository does not distribute third-party jars. A source checkout ne
 | `blockui-1.20.1-1.0.193.jar` | Yes | Required |
 | `jei-1.20.1-forge-15.20.0.112.jar` | Yes | Optional / recommended |
 
-Place those jars in a directory outside this repository. Build with:
+Place these jars in a directory outside the repository, then supply that directory through Gradle's `externalModsDir` property. Published source and release assets must not include these third-party jars.
 
-```powershell
-.\gradlew.bat clean build --no-daemon -PexternalModsDir="C:\path\to\prepared-mods"
-```
-
-For the local release environment, omitting the property uses `../../mods`. The published source must not include these jars. MineColonies, BlockUI, and JEI are compile-only integration APIs; ForgeGradle applies `fg.deobf` to them for the development build.
-
-Born in Chaos is neither a Java compile dependency nor a Learn By Analogy runtime dependency. The bundled research data instead references the vanilla item `minecraft:suspicious_stew`.
+MineColonies, BlockUI, and JEI are compile-only integration APIs. Structurize and Domum Ornamentum are normally required transitively by MineColonies. Born in Chaos is neither a Java compile dependency nor a Learn By Analogy runtime dependency; the bundled research data uses the vanilla item `minecraft:suspicious_stew`.

@@ -1,23 +1,5 @@
-# GitHub publish checklist
+# GitHub publication pointer
 
-Recommended repository name: `learnbyanalogy` (or `learn-by-analogy`).
+Use [UPLOAD_CHECKLIST_0.1.0-beta.md](UPLOAD_CHECKLIST_0.1.0-beta.md) as the authoritative three-platform publication checklist and [github_release_0.1.0-beta.md](github_release_0.1.0-beta.md) as the GitHub release body.
 
-Before the first public commit, confirm that `.gitignore` excludes `build/`, `.gradle/`, `_tmp_forge_mdk/`, third-party jars, `logs/`, `run/`, `release/`, `docs/pm_handoff/`, local paths, and pack caches. Do not add external mod jars to the repository.
-
-Suggested first-public-release commands (review `git status` before every commit):
-
-```powershell
-git init
-git add .
-git status
-git commit -m "Initial public release"
-git branch -M main
-git remote add origin <repo-url>
-git push -u origin main
-```
-
-After the repository exists, return to Modrinth and fill its `source_url` and `issues_url`.
-
-For the GitHub release, create tag `v0.1.0-beta`, attach the final release jar, and use `CHANGELOG.md` as the changelog source.
-
-This checklist does not create a repository or push anything.
+The public source remote recorded for this release preparation is `https://github.com/1zuozuo/learn-by-analogy.git`. Do not create a tag, push, or GitHub Release until the local release-preparation commit and upload checklist have been reviewed.

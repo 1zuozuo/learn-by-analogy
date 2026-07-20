@@ -1,29 +1,43 @@
 # Modrinth version draft: 0.1.0-beta
 
+## Platform fields
+
 - **Version name:** Learn By Analogy 0.1.0-beta
 - **Version number:** `0.1.0-beta`
-- **Version type:** Beta
-- **Game versions:** Minecraft 1.20.1
+- **Release channel:** Beta
+- **Game version:** 1.20.1
 - **Loader:** Forge
-- **Upload file:** `release/learnbyanalogy-0.1.0-beta.jar`
-- **SHA-256:** `6a172af69d8b695c5eb37bbb243e98e637bcfc28cc92601a9a1a55cd67507b0b`
+- **Environment:** Client and server
+- **Upload file:** `learnbyanalogy-0.1.0-beta.jar`
+- **Size:** `307806` bytes
+- **SHA-256:** `3C94A4338A0E744CB2238584F4DB8818806DD1014812A50C7CB59ACAF9957433`
+
+## Dependency field recommendations
+
+- MineColonies — required
+- BlockUI — required where the platform dependency selector permits it
+- JEI — optional/recommended for client recipe transfer
+- Forge — required loader
+
+Do not add JER or JEI Integration as Learn By Analogy dependencies. Structurize and Domum Ornamentum are normally supplied through MineColonies' transitive requirements.
 
 ## Changelog
 
-- First public beta of dynamic recipe teaching for MineColonies crafting buildings; the university research costs one vanilla Suspicious Stew.
-- Includes list and JEI teaching entry points, LIST/DETAIL inspection UI, candidate-material cycling, bilingual UI coverage, configuration controls, and the Learn by Analogy university research.
+- Dynamic recipe teaching, Search, learned LIST/DETAIL views, candidate-material handling, and JEI transfer support.
+- Server-authoritative validation, request controls, SavedData protections, protocol-7 response correlation, and client cache cleanup.
+- Forge 47.4.20 dedicated server without JEI validated through clean startup, stability, and shutdown; a Forge 47.4.20 client with JEI completed the matching protocol-7 connection validation.
 
-## Dependencies
+## Compatibility warning
 
-- MineColonies — required
-- BlockUI — required
-- JEI — optional / recommended
-- Forge for Minecraft 1.20.1 — required
+Install matching Learn By Analogy JARs on both multiplayer client and server. Client/server protocol mismatches cannot connect. JEI is optional for LBA startup and is not needed on the dedicated server.
 
-## Known limitations
+## Known issue
 
-- Tested against the current MineColonies / Forge 1.20.1 environment only.
-- Install on both client and server.
-- The included university research requires one vanilla Suspicious Stew.
+Rapid extreme scrolling can show the same transient visual contamination observed in the upstream/original MineColonies list. It is not known to corrupt data.
+
+## User platform inputs
+
+- Source URL: `https://github.com/1zuozuo/learn-by-analogy`
+- Issues URL: `USER_PLATFORM_INPUT_REQUIRED`
 
 This is a preparation draft only; it does not assert that the version has been uploaded or published.
