@@ -1,4 +1,6 @@
-# Modrinth version draft: 0.1.0-beta
+# Historical archive: Modrinth draft for 0.1.0-beta
+
+This retained draft is historical local preparation material only. It does not describe the active successor upload and does not assert Modrinth publication.
 
 ## Platform fields
 

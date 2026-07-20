@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.1.1-beta
+
+### Packaging and release preparation
+
+- Rebuilt the accepted protocol-7 runtime as a separately versioned successor artifact.
+- Included the repository MIT `LICENSE` once at `META-INF/LICENSE_learnbyanalogy`.
+- Preserved the historical public `v0.1.0-beta` tag and prerelease; this release is not a relabeling of that artifact.
+- Artifact: `learnbyanalogy-0.1.1-beta.jar` (`308587` bytes; SHA-256 `FADB097770F78F6F5BA7BFC8AE5608AF0644484543B22A5A430FAB5E0AC11B0F`).
+
+### Validation
+
+- Verified isolated Forge 47.4.20 dedicated-server startup without JEI for the successor artifact. This is not a full-production-modpack server claim and does not replace the separate production client/GUI acceptance test.
+- Rapid extreme scrolling may show the upstream/original MineColonies transient visual contamination; it is not known to corrupt data.
+
 ## 0.1.0-beta
 
 ### Added

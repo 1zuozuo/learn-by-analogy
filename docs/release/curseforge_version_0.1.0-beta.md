@@ -1,4 +1,6 @@
-# CurseForge version draft: Learn By Analogy 0.1.0-beta
+# Historical archive: CurseForge draft for Learn By Analogy 0.1.0-beta
+
+This is retained only as historical local preparation material. It does not describe the active successor upload, and it does not assert that CurseForge publication occurred.
 
 ## Platform fields
 

@@ -1,4 +1,6 @@
-# Upload checklist — 0.1.0-beta
+# Historical archive: Upload checklist — 0.1.0-beta
+
+This checklist is retained solely for historical context. Do not use it to upload the current successor: the public `v0.1.0-beta` tag and prerelease already exist and must remain unchanged.
 
 ## A. Local pre-upload gate
 

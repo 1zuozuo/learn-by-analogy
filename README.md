@@ -1,5 +1,7 @@
 # Learn By Analogy / 举一反三
 
+Current successor beta: `0.1.1-beta`. The historical public `0.1.0-beta` tag and GitHub prerelease remain unchanged.
+
 Learn By Analogy adds server-authoritative dynamic recipe teaching to MineColonies crafting buildings. After the **Learn by Analogy / 举一反三** university research is unlocked, eligible recipe-teaching screens offer a dynamic teaching page that can resolve supported tag or candidate-material inputs from warehouse stock.
 
 ## Supported and validated environment
@@ -14,11 +16,17 @@ Learn By Analogy adds server-authoritative dynamic recipe teaching to MineColoni
 ## Installation
 
 1. Install Forge 1.20.1 and the required MineColonies dependency set.
-2. Put exactly one `learnbyanalogy-0.1.0-beta.jar` in each multiplayer client and server `mods` folder.
+2. Put exactly one `learnbyanalogy-0.1.1-beta.jar` in each multiplayer client and server `mods` folder.
 3. Client and server must use matching Learn By Analogy versions and protocol; mismatched JARs cannot connect.
 4. In single-player, install the mod only on the local client because it hosts the integrated server.
 
 Do not install two Learn By Analogy JARs in one `mods` folder.
+
+## Current artifact
+
+- File: `learnbyanalogy-0.1.1-beta.jar`
+- Size: `308587` bytes
+- SHA-256: `FADB097770F78F6F5BA7BFC8AE5608AF0644484543B22A5A430FAB5E0AC11B0F`
 
 ## Dependencies
 

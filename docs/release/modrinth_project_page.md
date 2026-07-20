@@ -1,5 +1,7 @@
 # Modrinth project page draft
 
+The current prepared successor is `0.1.1-beta`; this project-page draft does not assert any upload or publication.
+
 ## Project metadata
 
 - **Project title:** Learn By Analogy
@@ -26,6 +28,6 @@ Structurize and Domum Ornamentum are normally transitive MineColonies requiremen
 
 Learn By Analogy adds dynamic recipe teaching to MineColonies crafting buildings. After completing the **Learn by Analogy** university research, eligible crafting buildings gain a dynamic teaching page next to the normal recipe-teaching page. Teach from the in-game recipe list or, with JEI installed on the client, transfer a recipe while the teaching menu is open. Learned recipes can be searched and inspected in LIST and DETAIL views, including candidate-material cycling.
 
-The beta is validated on Minecraft 1.20.1, Java 17, MineColonies 1.1.1197, BlockUI 1.0.193, and Forge 47.4.20. A Forge 47.4.20 dedicated server without JEI reached Done, remained stable, and stopped cleanly; a matching client with JEI completed the protocol-7 connection validation. This is not a claim that the full production modpack was validated as a dedicated server.
+The beta is validated on Minecraft 1.20.1, Java 17, MineColonies 1.1.1197, BlockUI 1.0.193, and Forge 47.4.20. The successor passed an isolated Forge 47.4.20 dedicated-server smoke without JEI; this does not replace client/GUI acceptance and is not a claim that the full production modpack was validated as a dedicated server.
 
 `requireResearchUnlock` controls whether the university-research gate is required. The default research cost is one vanilla Suspicious Stew. UI follows Minecraft's language and includes Simplified Chinese and English.

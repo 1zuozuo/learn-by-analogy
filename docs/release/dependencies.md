@@ -1,5 +1,7 @@
 # Development dependencies
 
+This source-build dependency guidance applies to the `0.1.1-beta` successor. The released LBA JAR includes only its own code/resources and the root MIT license; it does not include these third-party jars.
+
 The source repository does not distribute third-party jars. A source checkout needs these local development dependencies to compile against the target integration APIs:
 
 | File name | Required to compile | Runtime declaration |

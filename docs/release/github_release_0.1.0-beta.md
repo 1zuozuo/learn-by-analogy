@@ -1,4 +1,6 @@
-# Learn By Analogy 0.1.0-beta
+# Historical archive: Learn By Analogy 0.1.0-beta
+
+The public `v0.1.0-beta` GitHub prerelease and tag are historical and unchanged. Its verified public GitHub JAR asset is `254010` bytes; this local draft's `307806`-byte identity was never the public GitHub asset. Do not upload it under `v0.1.0-beta`.
 
 > Beta release: back up worlds and configuration before upgrading. Report issues with logs and exact reproduction steps.
 
